@@ -77,14 +77,13 @@ void whisper_to_one(fd_set ReadFds, char Message[], int MessageLength, SOCKET Cl
 	char WhisperMessage[BUFSIZE];
 	int WhisperMessageLength;
 
-
-	for (MsgPos = 1; MsgPos < MessageLength && MsgPos - 1 < BUFSIZE - 1; ++MsgPos)
+	for (MsgPos = 9; MsgPos < MessageLength && MsgPos - 1 < BUFSIZE - 1; ++MsgPos)
 	{
 		if (' ' == Message[MsgPos])
 			break;
-		TargetSocket[MsgPos - 1] = Message[MsgPos];
+		TargetSocket[MsgPos - 9] = Message[MsgPos];
 	}
-	TargetSocket[MsgPos - 1] = '\0';   // always terminated
+	TargetSocket[MsgPos - 9] = '\0';   // always terminated
 
 	if (MsgPos >= MessageLength || Message[MsgPos] != ' ')
 	{
@@ -262,9 +261,13 @@ int main(int argc, char** argv)
 								printf("Client requested to quit :Socket Handle [%llu]\n", TempFds.fd_array[Index]);
 								FD_CLR(TempFds.fd_array[Index], &ReadFds);
 							}
-							else
+							else if (0 == strncmp(Message, "/whisper ", 9))
 							{
 								whisper_to_one(ReadFds, Message, Return, TempFds.fd_array[Index]);
+							}
+							else 
+							{
+								send_to_all(ReadFds, Message, Return);
 							}
 						}
 						else

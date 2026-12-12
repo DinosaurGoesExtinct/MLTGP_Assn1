@@ -1,60 +1,229 @@
 #include <stdio.h>
 #include <string.h>
 #include <winsock2.h>
+#include <string>
 /// Link with ws2_32.lib
 #pragma comment(lib, "Ws2_32.lib")
 #define BUFSIZE 1024
 #define PORT_NUMBER 7890
 
+int packet_add_data(char Buffer[], const char DataName[], const int Value)
+{
+	size_t Len = strlen(Buffer);
+	if (Len >= BUFSIZE) return -1;
+
+	int Written = snprintf(&Buffer[Len], BUFSIZE - Len,
+		Len ? " %s=%d" : "%s=%d",            // space only between pairs
+		DataName, Value);
+	if (Written < 0 || (size_t)Written >= BUFSIZE - Len) return -1;   // didn't fit
+
+	return (int)strlen(Buffer);
+}
+
+int packet_add_data(char Buffer[], const char DataName[], const char Value[])
+{
+	size_t Len = strlen(Buffer);
+	if (Len >= BUFSIZE) return -1;
+
+	int Written = snprintf(&Buffer[Len], BUFSIZE - Len,
+		Len ? " %s=\"%s\"" : "%s=\"%s\"",
+		DataName, Value);
+	if (Written < 0 || (size_t)Written >= BUFSIZE - Len) return -1;
+
+	return (int)strlen(Buffer);
+}
+
+int packet_parser_get_data(const char Packet[], const char DataName[], std::string& DataString)
+{
+	DataString.clear();
+	size_t NameLen = strlen(DataName);
+	const char* Pos = Packet;
+
+	// Find DataName as a whole name: at the start or after a space, and followed by '='.
+	while (NULL != (Pos = strstr(Pos, DataName)))
+	{
+		bool StartOK = (Pos == Packet) || (Pos[-1] == ' ');
+		if (StartOK && Pos[NameLen] == '=') break;
+		Pos += NameLen;                                  // partial match: keep searching
+	}
+	if (NULL == Pos) return 0;                          // not in the packet
+
+	Pos += NameLen + 1;                                  // skip "NAME="
+
+	if (*Pos == '"')
+	{   // Quoted string: copy up to the closing quote, spaces included.
+		++Pos;
+		while (*Pos != '\0' && *Pos != '"') DataString.push_back(*Pos++);
+	}
+	else
+	{   // Number: copy up to a space, the trailer or the end.
+		while (*Pos != '\0' && *Pos != '>' && *Pos != '\n')
+			DataString.push_back(*Pos++);
+	}
+
+	return atoi(DataString.c_str());
+}
+
+// Number version: returns the value of DataName, or 0 if it isn't in the packet.
+int packet_parser_data(const char Packet[], const char DataName[])
+{
+	std::string DataString;
+	return packet_parser_get_data(Packet, DataName, DataString);
+}
+
+// String version: copies the value of DataName into Buffer.
+// BufferSize: in = size of Buffer, out = string length. Returns the length, or 0 if not found.
+int packet_parser_data(const char Packet[], const char DataName[], char Buffer[], int& BufferSize)
+{
+	std::string DataString;
+	packet_parser_get_data(Packet, DataName, DataString);
+
+	if (DataString.empty() || (int)DataString.size() >= BufferSize)   // not found, or won't fit
+	{
+		if (BufferSize > 0) Buffer[0] = '\0';
+		BufferSize = 0;
+		return 0;
+	}
+
+	strcpy_s(Buffer, BufferSize, DataString.c_str());
+	BufferSize = (int)DataString.size();
+	return BufferSize;
+}
+
+int packet_encode(char Packet[], const int MaxBufferSize, const char PacketID[], const char PacketData[], int PacketLength)
+{
+	if (PacketLength < 0 || PacketLength > MaxBufferSize) return -1;      // must fit in 3 digits
+
+	int Total = (int)strlen(PacketID) + PacketLength + 7;      // < ID _ 000 _ DATA >
+	if (Total + 1 > MaxBufferSize) return -1;                   // +1 for the '\0'
+
+	sprintf_s(Packet, MaxBufferSize, "<%s %03d %.*s>", PacketID, PacketLength, PacketLength, PacketData);
+
+
+	//printf("encoded Message : %s\n", Packet);
+
+	return Total;                                                // total packet length
+}
+
+int packet_decode(const char Packet[], char PacketID[], int& PacketIDLength,
+	char PacketData[], int& PacketDataLength)
+{
+	PacketIDLength = PacketDataLength = 0;
+
+	int Len = (int)strlen(Packet);
+	if (Len < 8 || Packet[0] != '<' || Packet[Len - 1] != '>') return -1;   // "<X 000 >" is the smallest
+
+	// 1. Packet ID: from after '<' up to the first space.
+	int Pos = 1;
+	while (Pos < Len && Packet[Pos] != ' ') ++Pos;
+	int IDLen = Pos - 1;
+	if (IDLen <= 0 || IDLen >= BUFSIZE || Pos + 5 > Len) return -1;
+
+	// 2. Size: the 3 characters after the ID, followed by a space.
+	if (Packet[Pos + 4] != ' ') return -1;
+	int Size = atoi(&Packet[Pos + 1]);      // atoi stops at the space
+
+	// 3. Data: everything between the size and the trailer must be exactly Size characters.
+	int DataStart = Pos + 5;
+	int DataLen = (Len - 1) - DataStart;
+	if (DataLen != Size || DataLen >= BUFSIZE) return -1;
+
+	memcpy(PacketID, &Packet[1], IDLen);
+	PacketID[IDLen] = '\0';
+	memcpy(PacketData, &Packet[DataStart], DataLen);
+	PacketData[DataLen] = '\0';
+
+	PacketIDLength = IDLen;
+	PacketDataLength = DataLen;
+	return DataLen;
+}
+
 void send_welcome_message(SOCKET ClientSocket)
 {
 	char WelcomeMessage[100];
-	int WelcomeMessageLength;
+
+	char PacketBuffer[BUFSIZE];
+	memset(PacketBuffer, '\0', BUFSIZE);
 
 	sprintf_s(WelcomeMessage, "<Welcome to my I/O multiplexing server! Your Session ID is %lld>", ClientSocket);
-	WelcomeMessageLength = strlen(WelcomeMessage);
 
-	send(ClientSocket, WelcomeMessage, WelcomeMessageLength, 0);
+	packet_add_data(PacketBuffer, "MSG", WelcomeMessage);
+	char Packet[BUFSIZE];
+	int PacketDataLength = (int)strlen(PacketBuffer);
+	int PacketLength;
+	PacketLength = packet_encode(Packet, BUFSIZE, "WELCOME", PacketBuffer, PacketDataLength);
+
+	if (PacketLength < 0)
+	{
+		printf("Error encoding packet\n");
+		return;
+	}
+	send(ClientSocket, Packet, PacketLength, 0);
 }
-void session_info_message(fd_set ReadFds, SOCKET ClientSocket)
-{ // ClientSocket is socket descriptor for new incomer.
-	int i;
-	char InfoMessage[100];
-	int InfoMessageLength;
 
-	for (i = 1; i < ReadFds.fd_count; ++i)
+void session_info_message(fd_set ReadFds, SOCKET ClientSocket)
+{
+	char InfoMessage[100];
+
+	for (int i = 1; i < ReadFds.fd_count; ++i)
 	{
 		if (ClientSocket == ReadFds.fd_array[i])
 		{
 			continue;
 		}
 
-		sprintf_s(InfoMessage, "<Already connected client with session ID %lld>", ReadFds.fd_array[i]);
-		InfoMessageLength = strlen(InfoMessage);
+		char PacketBuffer[BUFSIZE] = { 0 };
 
-		send(ClientSocket, InfoMessage, InfoMessageLength, 0);
+		sprintf_s(InfoMessage, "<Already connected client with session ID %lld>", ReadFds.fd_array[i]);
+
+		packet_add_data(PacketBuffer, "MSG", InfoMessage);
+		char Packet[BUFSIZE];
+		int PacketDataLength = (int)strlen(PacketBuffer);
+		int PacketLength;
+		PacketLength = packet_encode(Packet, BUFSIZE, "INFO", PacketBuffer, PacketDataLength);
+
+		if (PacketLength < 0)
+		{
+			printf("Error encoding packet\n");
+			return;
+		}
+
+		send(ClientSocket, Packet, PacketLength, 0);
 	}
 }
+
 void send_notice_message(fd_set ReadFds, SOCKET ClientSocket)
 // send info of new incomer to previous connected clients.
 {
-	int i;
 	char InfoMessage[100];
-	int InfoMessageLength;
 
-	for (i = 1; i < ReadFds.fd_count; ++i)
+	for (int i = 1; i < ReadFds.fd_count; ++i)
 	{
 		if (ClientSocket == ReadFds.fd_array[i])
 		{
 			continue;
 		}
 
-		sprintf_s(InfoMessage, "<New client has connected. Session ID is %lld>", ClientSocket);
-		InfoMessageLength = strlen(InfoMessage);
+		char PacketBuffer[BUFSIZE] = { 0 };
 
-		send(ReadFds.fd_array[i], InfoMessage, InfoMessageLength, 0);
+		sprintf_s(InfoMessage, "<New client has connected. Session ID is %lld>", ClientSocket);
+
+		packet_add_data(PacketBuffer, "MSG", InfoMessage);
+		char Packet[BUFSIZE];
+		int PacketDataLength = (int)strlen(PacketBuffer);
+		int PacketLength;
+		PacketLength = packet_encode(Packet, BUFSIZE, "NOTICE", PacketBuffer, PacketDataLength);
+
+		if (PacketLength < 0)
+		{
+			printf("Error encoding packet\n");
+			return;
+		}
+
+		send(ReadFds.fd_array[i], Packet, PacketLength, 0);
 	}
 }
+
 void send_to_all(fd_set ReadFds, char Message[], int MessageLength)
 {
 	int i;
@@ -67,55 +236,78 @@ void send_to_all(fd_set ReadFds, char Message[], int MessageLength)
 
 void whisper_to_one(fd_set ReadFds, char Message[], int MessageLength, SOCKET ClientSocket)
 {
-	int MsgPos;
-	int FD_Index;
-	char TargetSocket[BUFSIZE] = { 0 };
-	char FailMessage[] = "<Fail to send a message>";
-	int FailMessageLength = strlen(FailMessage);
-	char SuccessMessage[BUFSIZE];
-	int SuccessMessageLength;
+	char TargetSocket[BUFSIZE];
+	memset(TargetSocket, '\0', BUFSIZE);
 	char WhisperMessage[BUFSIZE];
-	int WhisperMessageLength;
+	memset(WhisperMessage, '\0', BUFSIZE);
 
-	for (MsgPos = 9; MsgPos < MessageLength && MsgPos - 1 < BUFSIZE - 1; ++MsgPos)
-	{
-		if (' ' == Message[MsgPos])
-			break;
-		TargetSocket[MsgPos - 9] = Message[MsgPos];
-	}
-	TargetSocket[MsgPos - 9] = '\0';   // always terminated
+	int TargetSocketSize = BUFSIZE;
+	int WhisperMessageSize = BUFSIZE;
 
-	if (MsgPos >= MessageLength || Message[MsgPos] != ' ')
-	{
-		send(ClientSocket, FailMessage, FailMessageLength, 0);
-		return;
-	}
+	packet_parser_data(Message, "TARGET", TargetSocket, TargetSocketSize);
+	packet_parser_data(Message, "MSG", WhisperMessage, WhisperMessageSize);
+
+	SOCKET Target = atoi(TargetSocket);
+
+	int FD_Index;
 
 	for (FD_Index = 1; FD_Index < ReadFds.fd_count; ++FD_Index)
 	{
-		if (ReadFds.fd_array[FD_Index] == atoi(TargetSocket))
+		if (ReadFds.fd_array[FD_Index] == Target)
 		{
-			sprintf_s(WhisperMessage, "<Sender %llu sent:%s>", ClientSocket, &Message[MsgPos + 1]);
-			WhisperMessageLength = strlen(WhisperMessage);
-			send(ReadFds.fd_array[FD_Index], WhisperMessage, WhisperMessageLength, 0);
+			char PacketBuffer[BUFSIZE];
+			memset(PacketBuffer, '\0', BUFSIZE);
 
-			sprintf_s(SuccessMessage, "<Message send to %s>", TargetSocket);
-			SuccessMessageLength = strlen(SuccessMessage);
-			send(ClientSocket, SuccessMessage, SuccessMessageLength, 0);
+			char SenderSocket[BUFSIZE];
+			sprintf_s(SenderSocket, "%llu", ClientSocket);
 
-			break;
+			packet_add_data(PacketBuffer, "SENDER", SenderSocket);
+			packet_add_data(PacketBuffer, "MSG", WhisperMessage);
+
+			char Packet[BUFSIZE];
+			int PacketDataLength = (int)strlen(PacketBuffer);
+
+			int PacketLength = packet_encode(Packet, BUFSIZE, "WHISPER", PacketBuffer, PacketDataLength);
+
+			if (PacketLength < 0)
+			{
+				printf("Error encoding whisper packet.\n");
+				return;
+			}
+
+			send(Target, Packet, PacketLength, 0);
+
+			char ResponseBuffer[BUFSIZE];
+			memset(ResponseBuffer, '\0', BUFSIZE);
+
+			packet_add_data(ResponseBuffer, "MSG", "Message successfully sent.");
+
+			char ResponsePacket[BUFSIZE];
+			int ResponseDataLength = (int)strlen(ResponseBuffer);
+
+			int ResponseLength = packet_encode(ResponsePacket, BUFSIZE, "WHISPER_SUCCESS", ResponseBuffer, ResponseDataLength);
+
+			if (ResponseLength > 0) send(ClientSocket, ResponsePacket, ResponseLength, 0);
+
+			return;
 		}
 	}
-	if (FD_Index == ReadFds.fd_count)
-	{
-		send(ClientSocket, FailMessage, FailMessageLength, 0);
-	}
+
+	char FailBuffer[BUFSIZE];
+	memset(FailBuffer, '\0', BUFSIZE);
+	packet_add_data(FailBuffer, "MSG", "Failed to send whisper. User not found.");
+
+	char FailPacket[BUFSIZE];
+	int FailDataLength = (int)strlen(FailBuffer);
+
+	int FailLength = packet_encode(FailPacket, BUFSIZE, "WHISPER_FAIL", FailBuffer, FailDataLength);
+
+	if (FailLength > 0) send(ClientSocket, FailPacket, FailLength, 0);
 }
 
 void send_user_list(fd_set TempFds, SOCKET ClientSocket)
 {
-	char UserList[BUFSIZE] = "Connected users:";;
-	int UserListLength;
+	char UserList[BUFSIZE] = "Connected users:";
 
 	for (int i = 1; i < TempFds.fd_count; ++i)
 	{
@@ -126,22 +318,47 @@ void send_user_list(fd_set TempFds, SOCKET ClientSocket)
 
 		sprintf_s(UserList + strlen(UserList), sizeof(UserList) - strlen(UserList), " %llu", (unsigned long long)TempFds.fd_array[i]);
 	}
-	UserListLength = strlen(UserList);
-	int Result = send(ClientSocket, UserList, UserListLength, 0);
-	printf("User list send result: %d\n", Result);
-	printf("User list: %s\n", UserList);
+	char PacketBuffer[BUFSIZE];
+	memset(PacketBuffer, '\0', BUFSIZE);
+
+	packet_add_data(PacketBuffer, "MSG", UserList);
+	char Packet[BUFSIZE];
+	int PacketDataLength = (int)strlen(PacketBuffer);
+	int PacketLength;
+	PacketLength = packet_encode(Packet, BUFSIZE, "LIST", PacketBuffer, PacketDataLength);
+
+	if (PacketLength < 0)
+	{
+		printf("Error encoding packet\n");
+		return;
+	}
+	send(ClientSocket, Packet, PacketLength, 0);
 }
 
 void send_help_message(SOCKET ClientSocket)
 {
-	char HelpMessage[] = 
+	char HelpMessage[] =
 		"Available commands:\n"
 		"/list - List all connected users\n"
 		"/help - Show this help message\n"
 		"/quit - Disconnect from the server\n"
 		"/whisper <session_id> <message> - Send a private message to a specific user\n";
-	int HelpMessageLength = strlen(HelpMessage);
-	send(ClientSocket, HelpMessage, HelpMessageLength, 0);
+
+	char PacketBuffer[BUFSIZE];
+	memset(PacketBuffer, '\0', BUFSIZE);
+
+	packet_add_data(PacketBuffer, "MSG", HelpMessage);
+	char Packet[BUFSIZE];
+	int PacketDataLength = (int)strlen(PacketBuffer);
+	int PacketLength;
+	PacketLength = packet_encode(Packet, BUFSIZE, "HELP", PacketBuffer, PacketDataLength);
+
+	if (PacketLength < 0)
+	{
+		printf("Error encoding packet\n");
+		return;
+	}
+	send(ClientSocket, Packet, PacketLength, 0);
 }
 
 int main(int argc, char** argv)
@@ -152,12 +369,19 @@ int main(int argc, char** argv)
 	SOCKADDR_IN ServerAddr;
 	unsigned int Index;
 	int ClientLen = sizeof(SOCKADDR_IN);
-	SOCKET ClientSocket;
+	SOCKET ClientSocket = INVALID_SOCKET;
 	SOCKADDR_IN ClientAddr;
 	fd_set ReadFds, TempFds;
 	TIMEVAL Timeout; // struct timeval timeout;
 	char Message[BUFSIZE];
+	char Accumulator[FD_SETSIZE][BUFSIZE] = { 0 };
+	int AccumulatorLength[FD_SETSIZE] = { 0 };
+	SOCKET AccumulatorSockets[FD_SETSIZE];
 	int Return;
+	for (int i = 0; i < FD_SETSIZE; i++)
+	{
+		AccumulatorSockets[i] = INVALID_SOCKET;
+	}
 	if (2 == argc)
 	{
 		Port = atoi(argv[1]);
@@ -174,7 +398,7 @@ int main(int argc, char** argv)
 		printf("socket() error\n");
 		return 1;
 	}
-	ServerAddr.sin_family = AF_INET;  
+	ServerAddr.sin_family = AF_INET;
 	ServerAddr.sin_port = htons(Port);
 	ServerAddr.sin_addr.s_addr = htonl(INADDR_ANY);
 	if (SOCKET_ERROR == bind(ServerSocket, (SOCKADDR*)&ServerAddr,
@@ -214,11 +438,19 @@ int main(int argc, char** argv)
 			{
 				if (TempFds.fd_array[Index] == ServerSocket)
 				{ // New connection requested by new client.
-					ClientSocket = accept(ServerSocket, (SOCKADDR*)&ClientAddr,
-						&ClientLen);
+					ClientSocket = accept(ServerSocket, (SOCKADDR*)&ClientAddr, &ClientLen);
 					FD_SET(ClientSocket, &ReadFds);
-					printf("New Client Accepted : Socket Handle [%llu]\n",
-						ClientSocket);
+
+					for (int i = 0; i < FD_SETSIZE; i++)
+					{
+						if (AccumulatorSockets[i] == INVALID_SOCKET && ClientSocket != INVALID_SOCKET)
+						{
+							AccumulatorSockets[i] = ClientSocket;
+							break;
+						}
+					}
+
+					printf("New Client Accepted : Socket Handle [%llu]\n", ClientSocket);
 
 					send_welcome_message(ClientSocket);
 					session_info_message(ReadFds, ClientSocket); // send previous connected clients info to this new connected client.
@@ -231,48 +463,150 @@ int main(int argc, char** argv)
 					if (0 == Return)
 					{ // Connection closed message has arrived.
 						closesocket(TempFds.fd_array[Index]);
-						printf("Connection closed :Socket Handle [%llu]\n",
-							TempFds.fd_array[Index]);
+						printf("Connection closed :Socket Handle [%llu]\n", TempFds.fd_array[Index]);
 						FD_CLR(TempFds.fd_array[Index], &ReadFds);
+
+						for (int i = 0; i < FD_SETSIZE; i++)
+						{
+							if (AccumulatorSockets[i] == TempFds.fd_array[Index])
+							{
+								AccumulatorSockets[i] = INVALID_SOCKET;
+								AccumulatorLength[i] = 0;
+								memset(Accumulator[i], 0, BUFSIZE);
+								break;
+							}
+						}
 					}
 					else if (0 > Return)
 					{ // recv() function returned error.
 						closesocket(TempFds.fd_array[Index]);
-						printf("Exceptional error :Socket Handle [%llu]\n",
-							TempFds.fd_array[Index]);
+						printf("Exceptional error :Socket Handle [%llu]\n", TempFds.fd_array[Index]);
 						FD_CLR(TempFds.fd_array[Index], &ReadFds);
+
+						for (int i = 0; i < FD_SETSIZE; i++)
+						{
+							if (AccumulatorSockets[i] == TempFds.fd_array[Index])
+							{
+								AccumulatorSockets[i] = INVALID_SOCKET;
+								AccumulatorLength[i] = 0;
+								memset(Accumulator[i], 0, BUFSIZE);
+								break;
+							}
+						}
 					}
 					else
 					{ // Message recevied.
-						Message[strcspn(Message, "\r\n")] = '\0';
-						if ('/' == Message[0])
+						SOCKET CurrentSocket = TempFds.fd_array[Index];
+
+						int AccumulatorIndex = -1;
+
+						for (int i = 0; i < FD_SETSIZE; i++)
 						{
-							if (0 == strcmp(Message, "/list"))
+							if (AccumulatorSockets[i] == CurrentSocket)
+							{
+								AccumulatorIndex = i;
+								break;
+							}
+						}
+
+						if (AccumulatorIndex == -1)
+						{
+							printf("Failed to find accumulator slot for socket.\n");
+							continue;
+						}
+
+						if (AccumulatorLength[AccumulatorIndex] + Return >= BUFSIZE)
+						{
+							closesocket(CurrentSocket);
+							FD_CLR(CurrentSocket, &ReadFds);
+
+							AccumulatorSockets[AccumulatorIndex] = INVALID_SOCKET;
+							AccumulatorLength[AccumulatorIndex] = 0;
+							memset(Accumulator[AccumulatorIndex], 0, BUFSIZE);
+
+							continue;
+						}
+
+						memcpy(Accumulator[AccumulatorIndex] + AccumulatorLength[AccumulatorIndex], Message, Return);
+						AccumulatorLength[AccumulatorIndex] += Return;
+						Accumulator[AccumulatorIndex][AccumulatorLength[AccumulatorIndex]] = '\0';
+
+						while (1)
+						{
+							char* FirstSpace = strchr(Accumulator[AccumulatorIndex], ' ');
+
+							if (FirstSpace == NULL)
+								break;
+
+							char* SecondSpace = strchr(FirstSpace + 1, ' ');
+
+							if (SecondSpace == NULL)
+								break;
+
+							int PayloadLength = atoi(FirstSpace + 1);
+
+							int TotalPacketLength = (int)(SecondSpace + 1 - Accumulator[AccumulatorIndex]) + PayloadLength + 1;
+
+							if (AccumulatorLength[AccumulatorIndex] < TotalPacketLength)
+								break;
+
+							printf("Packet complete.\n");
+
+							char PacketID[BUFSIZE];
+							char PacketData[BUFSIZE];
+							int PacketIDLength;
+							int DecodedDataLength;
+							int PacketLength = packet_decode(Accumulator[AccumulatorIndex], PacketID, PacketIDLength, PacketData, DecodedDataLength);
+
+							if (PacketLength < 0)
+							{
+								printf("Failed to decode packet.\n");
+							}
+							else if (0 == strcmp(PacketID, "CHAT"))
+							{
+								send_to_all(ReadFds, Accumulator[AccumulatorIndex], TotalPacketLength);
+							}
+							else if (0 == strcmp(PacketID, "LIST"))
 							{
 								send_user_list(ReadFds, TempFds.fd_array[Index]);
 							}
-							else if (0 == strcmp(Message, "/help"))
+							else if (0 == strcmp(PacketID, "HELP"))
 							{
 								send_help_message(TempFds.fd_array[Index]);
 							}
-							else if (0 == strcmp(Message, "/quit"))
+							else if (0 == strcmp(PacketID, "QUIT"))
 							{
 								closesocket(TempFds.fd_array[Index]);
 								printf("Client requested to quit :Socket Handle [%llu]\n", TempFds.fd_array[Index]);
 								FD_CLR(TempFds.fd_array[Index], &ReadFds);
+
+								for (int i = 0; i < FD_SETSIZE; i++)
+								{
+									if (AccumulatorSockets[i] == TempFds.fd_array[Index])
+									{
+										AccumulatorSockets[i] = INVALID_SOCKET;
+										AccumulatorLength[i] = 0;
+										memset(Accumulator[i], 0, BUFSIZE);
+										break;
+									}
+								}
+								break;
 							}
-							else if (0 == strncmp(Message, "/whisper ", 9))
+							else if (0 == strcmp(PacketID, "WHISPER"))
 							{
-								whisper_to_one(ReadFds, Message, Return, TempFds.fd_array[Index]);
+								whisper_to_one(ReadFds, PacketData, PayloadLength, TempFds.fd_array[Index]);
 							}
-							else 
+							else
 							{
-								send_to_all(ReadFds, Message, Return);
+								printf("Unknown packet ID: %s\n", PacketID);
 							}
-						}
-						else
-						{
-							send_to_all(ReadFds, Message, Return);
+
+							int RemainingLength = AccumulatorLength[AccumulatorIndex] - TotalPacketLength;
+
+							memmove(Accumulator[AccumulatorIndex], Accumulator[AccumulatorIndex] + TotalPacketLength, RemainingLength);
+
+							AccumulatorLength[AccumulatorIndex] = RemainingLength;
+							Accumulator[AccumulatorIndex][AccumulatorLength[AccumulatorIndex]] = '\0';
 						}
 					}
 				}

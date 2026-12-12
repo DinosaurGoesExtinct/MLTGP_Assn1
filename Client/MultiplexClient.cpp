@@ -100,11 +100,9 @@ int packet_encode(char Packet[], const int MaxBufferSize, const char PacketID[],
 	int Total = (int)strlen(PacketID) + PacketLength + 7;      // < ID _ 000 _ DATA >
 	if (Total + 1 > MaxBufferSize) return -1;                   // +1 for the '\0'
 
-	sprintf_s(Packet, MaxBufferSize, "<%s %03d %.*s>",
-		PacketID, PacketLength, PacketLength, PacketData);
+	sprintf_s(Packet, MaxBufferSize, "<%s %03d %.*s>", PacketID, PacketLength, PacketLength, PacketData);
 
-
-	printf("encoded Message : %s\n", Packet);
+	//printf("encoded Message : %s\n", Packet);
 
 	return Total;                                                // total packet length
 }
@@ -121,7 +119,7 @@ int packet_decode(const char Packet[], char PacketID[], int& PacketIDLength,
 	int Pos = 1;
 	while (Pos < Len && Packet[Pos] != ' ') ++Pos;
 	int IDLen = Pos - 1;
-	if (IDLen <= 0 || IDLen >= BUFSIZ || Pos + 5 > Len) return -1;
+	if (IDLen <= 0 || IDLen >= BUFSIZE || Pos + 5 > Len) return -1;
 
 	// 2. Size: the 3 characters after the ID, followed by a space.
 	if (Packet[Pos + 4] != ' ') return -1;
@@ -130,7 +128,7 @@ int packet_decode(const char Packet[], char PacketID[], int& PacketIDLength,
 	// 3. Data: everything between the size and the trailer must be exactly Size characters.
 	int DataStart = Pos + 5;
 	int DataLen = (Len - 1) - DataStart;
-	if (DataLen != Size || DataLen >= BUFSIZ) return -1;
+	if (DataLen != Size || DataLen >= BUFSIZE) return -1;
 
 	memcpy(PacketID, &Packet[1], IDLen);
 	PacketID[IDLen] = '\0';
@@ -161,31 +159,32 @@ void TestInput()
 		int HP;
 	};
 	struct _Character_Data PCData;
-	char MessageString[BUFSIZ];
+	char MessageString[BUFSIZE];
 	PCData.Attack = packet_parser_data(PacketBuffer, "ATT");
 	PCData.Defence = packet_parser_data(PacketBuffer, "DEF");
 	PCData.Dexterity = packet_parser_data(PacketBuffer, "DEX");
 	PCData.HP = packet_parser_data(PacketBuffer, "HP");
-	int MessageSize = BUFSIZ; // in: buffer size, out: string length
+	int MessageSize = BUFSIZE; // in: buffer size, out: string length
 	packet_parser_data(PacketBuffer, "MSG", MessageString, MessageSize);
 
 
 	printf("Parse ATT: %d, def: %d, DEX: %d, HP:%d, MSG:%s \n", PCData.Attack, PCData.Defence, PCData.Dexterity, PCData.HP, MessageString);
 
-	char Packet[BUFSIZ];
+	char Packet[BUFSIZE];
 	int PacketDataLength = (int)strlen(PacketBuffer);
 	int PacketLength;
-	PacketLength = packet_encode(Packet, BUFSIZ,
+	PacketLength = packet_encode(Packet, BUFSIZE,
 		"SOMETHINGELSE",
 		PacketBuffer, PacketDataLength);
 
-	char PacketID[BUFSIZ];
-	char PacketData[BUFSIZ];
-	int PacketIDLength;
-	PacketLength = packet_decode(Packet, PacketID, PacketIDLength,
-		PacketData, PacketDataLength);
+	printf("Encode msg : %s  data:%s   length:%d\n", Packet, PacketBuffer, PacketDataLength);
 
-	printf("decode msg : %s  data:%s   length:%d\n", PacketID , PacketData, PacketDataLength);
+	char PacketID[BUFSIZE];
+	char PacketData[BUFSIZE];
+	int PacketIDLength;
+	PacketLength = packet_decode(Packet, PacketID, PacketIDLength, PacketData, PacketDataLength);
+
+	printf("decode msg : %s  data:%s   length:%d\n", PacketID, PacketData, PacketDataLength);
 
 }
 
@@ -200,6 +199,8 @@ int main(int argc, char** argv)
 	fd_set ReadFds, TempFds;
 	TIMEVAL Timeout; // struct timeval timeout;
 	char Message[BUFSIZE];
+	char Accumulator[BUFSIZE] = { 0 };
+	int AccumulatorLength = 0;
 	int MessageLen;
 	int Return;
 	printf("Destination IP Address [%s], Port number [%d]\n", IPAddress, Port);
@@ -242,11 +243,68 @@ int main(int argc, char** argv)
 			Message[MessageLen] = _getch();
 			if (('\n' == Message[MessageLen]) || ('\r' == Message[MessageLen]))
 			{ // Send the message to server.
-				//TestInput();
-				putchar('\n');
-				MessageLen++;
+				printf("\n");
+
 				Message[MessageLen] = '\0';
-				Return = send(ConnectSocket, Message, MessageLen, 0);
+
+				char PacketBuffer[BUFSIZE];
+				memset(PacketBuffer, '\0', BUFSIZE);
+
+				char Packet[BUFSIZE];
+				int PacketLength;
+
+				char PacketID[BUFSIZE];
+
+				if (0 == strcmp(Message, "/list"))
+				{
+					strcpy_s(PacketID, "LIST");
+				}
+				else if (0 == strcmp(Message, "/help"))
+				{
+					strcpy_s(PacketID, "HELP");
+				}
+				else if (0 == strcmp(Message, "/quit"))
+				{
+					strcpy_s(PacketID, "QUIT");
+				}
+				else if (0 == strncmp(Message, "/whisper ", 9))
+				{
+					strcpy_s(PacketID, "WHISPER");
+
+					int MsgPos = 0;
+					char TargetSocket[BUFSIZE];
+
+					for (MsgPos = 9; MsgPos < MessageLen && MsgPos - 1 < BUFSIZE - 1; ++MsgPos)
+					{
+						if (' ' == Message[MsgPos])
+							break;
+						TargetSocket[MsgPos - 9] = Message[MsgPos];
+					}
+					TargetSocket[MsgPos - 9] = '\0';
+
+					packet_add_data(PacketBuffer, "TARGET", TargetSocket);
+					packet_add_data(PacketBuffer, "MSG", &Message[MsgPos + 1]);
+				}
+				else
+				{
+					packet_add_data(PacketBuffer, "MSG", Message);
+					strcpy_s(PacketID, "CHAT");
+				}
+
+				int PacketDataLength = (int)strlen(PacketBuffer);
+				PacketLength = packet_encode(Packet, BUFSIZE, PacketID, PacketBuffer, PacketDataLength);
+
+				printf("Encoded packet: %s\n", Packet);
+
+				if (PacketLength < 0)
+				{
+					printf("Error encoding packet\n");
+				}
+				else
+				{
+					Return = send(ConnectSocket, Packet, PacketLength, 0);
+				}
+
 				if (Return == SOCKET_ERROR)
 				{
 					printf("send failed: %d\n", WSAGetLastError());
@@ -283,7 +341,7 @@ int main(int argc, char** argv)
 			{
 				memset(Message, '\0', BUFSIZE);
 				printf("Select Processed... Something to read\n");
-					Return = recv(ConnectSocket, Message, BUFSIZE, 0);
+				Return = recv(ConnectSocket, Message, BUFSIZE, 0);
 				if (0 > Return)
 				{ // recv() function returned error.
 					closesocket(ConnectSocket);
@@ -298,9 +356,71 @@ int main(int argc, char** argv)
 				}
 				else
 				{ // Message received.
-					printf("Bytes received : %d\n", Return);
-					printf("Message received : %s\n", Message);
-					printf("enter messages : ");
+					memcpy(Accumulator + AccumulatorLength, Message, Return);
+					AccumulatorLength += Return;
+					Accumulator[AccumulatorLength] = '\0';
+
+					while (1)
+					{
+						char* FirstSpace = strchr(Accumulator, ' ');
+
+						if (FirstSpace == NULL)
+							break;
+
+						char* SecondSpace = strchr(FirstSpace + 1, ' ');
+
+						if (SecondSpace == NULL)
+							break;
+
+						int PayloadLength = atoi(FirstSpace + 1);
+
+						int TotalPacketLength = (int)(SecondSpace + 1 - Accumulator) + PayloadLength + 1;
+
+						if (AccumulatorLength < TotalPacketLength)
+							break;
+
+						printf("Packet complete.\n");
+
+						char PacketID[BUFSIZE];
+						char PacketData[BUFSIZE];
+						int PacketIDLength;
+						int DecodedDataLength;
+
+						int PacketLength = packet_decode(Accumulator, PacketID, PacketIDLength, PacketData, DecodedDataLength);
+
+						char NewMessage[BUFSIZE];
+						int NewMessageSize = BUFSIZE;
+
+						if (PacketLength < 0)
+						{
+							printf("Failed to decode packet.\n");
+						}
+						else if (0 == strcmp(PacketID, "WELCOME") || 0 == strcmp(PacketID, "NOTICE") || 0 == strcmp(PacketID, "INFO") ||
+							0 == strcmp(PacketID, "CHAT") || 0 == strcmp(PacketID, "WHISPER_SUCCESS") || 0 == strcmp(PacketID, "LIST") ||
+							0 == strcmp(PacketID, "HELP"))
+						{
+							packet_parser_data(PacketData, "MSG", NewMessage, NewMessageSize);
+
+							printf("%s\n", NewMessage);
+						}
+						else if (0 == strcmp(PacketID, "WHISPER"))
+						{
+							char Sender[BUFSIZE];
+							int SenderLength = BUFSIZE;
+							packet_parser_data(PacketData, "SENDER", Sender, SenderLength);
+							packet_parser_data(PacketData, "MSG", NewMessage, NewMessageSize);
+							printf("Whisper from %s: %s\n", Sender, NewMessage);
+						}
+
+						printf("Bytes received : %d\n", TotalPacketLength);
+						printf("enter messages : ");
+
+						int RemainingLength = AccumulatorLength - TotalPacketLength;
+						memmove(Accumulator, Accumulator + TotalPacketLength, RemainingLength);
+
+						AccumulatorLength = RemainingLength;
+						Accumulator[AccumulatorLength] = '\0';
+					}
 				}
 			}
 		}

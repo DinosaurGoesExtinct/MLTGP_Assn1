@@ -240,6 +240,12 @@ int main(int argc, char** argv)
 							{
 								send_user_list(ReadFds, TempFds.fd_array[Index]);
 							}
+							else if (0 == strcmp(Message, "/quit"))
+							{
+								closesocket(TempFds.fd_array[Index]);
+								printf("Client requested to quit :Socket Handle [%llu]\n", TempFds.fd_array[Index]);
+								FD_CLR(TempFds.fd_array[Index], &ReadFds);
+							}
 							else
 							{
 								whisper_to_one(ReadFds, Message, Return, TempFds.fd_array[Index]);

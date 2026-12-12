@@ -133,6 +133,18 @@ void send_user_list(fd_set TempFds, SOCKET ClientSocket)
 	printf("User list: %s\n", UserList);
 }
 
+void send_help_message(SOCKET ClientSocket)
+{
+	char HelpMessage[] = 
+		"Available commands:\n"
+		"/list - List all connected users\n"
+		"/help - Show this help message\n"
+		"/quit - Disconnect from the server\n"
+		"/whisper <session_id> <message> - Send a private message to a specific user\n";
+	int HelpMessageLength = strlen(HelpMessage);
+	send(ClientSocket, HelpMessage, HelpMessageLength, 0);
+}
+
 int main(int argc, char** argv)
 {
 	int Port = PORT_NUMBER;
@@ -239,6 +251,10 @@ int main(int argc, char** argv)
 							if (0 == strcmp(Message, "/list"))
 							{
 								send_user_list(ReadFds, TempFds.fd_array[Index]);
+							}
+							else if (0 == strcmp(Message, "/help"))
+							{
+								send_help_message(TempFds.fd_array[Index]);
 							}
 							else if (0 == strcmp(Message, "/quit"))
 							{

@@ -7,6 +7,15 @@
 #define BUFSIZE 1024
 #define PORT_NUMBER 7890
 
+struct ChatGroup
+{
+	bool Active;
+	int GroupID;
+	SOCKET Members[FD_SETSIZE];
+};
+
+//---------- Packet functions ----------//
+
 int packet_add_data(char Buffer[], const char DataName[], const int Value)
 {
 	size_t Len = strlen(Buffer);
@@ -105,8 +114,7 @@ int packet_encode(char Packet[], const int MaxBufferSize, const char PacketID[],
 	return Total;                                                // total packet length
 }
 
-int packet_decode(const char Packet[], char PacketID[], int& PacketIDLength,
-	char PacketData[], int& PacketDataLength)
+int packet_decode(const char Packet[], char PacketID[], int& PacketIDLength, char PacketData[], int& PacketDataLength)
 {
 	PacketIDLength = PacketDataLength = 0;
 
@@ -137,6 +145,8 @@ int packet_decode(const char Packet[], char PacketID[], int& PacketIDLength,
 	PacketDataLength = DataLen;
 	return DataLen;
 }
+
+//---------- Message sending functions ----------//
 
 void send_welcome_message(SOCKET ClientSocket)
 {
@@ -224,13 +234,36 @@ void send_notice_message(fd_set ReadFds, SOCKET ClientSocket)
 	}
 }
 
-void send_to_all(fd_set ReadFds, char Message[], int MessageLength)
+void send_to_all(fd_set ReadFds, char Message[], int MessageLength, int CurrentGroupID[], int SenderSlot, SOCKET AccumulatorSockets[])
 {
-	int i;
+	int GroupID = CurrentGroupID[SenderSlot];
 
-	for (i = 1; i < ReadFds.fd_count; ++i)
+	for (int i = 1; i < ReadFds.fd_count; ++i)
 	{
-		send(ReadFds.fd_array[i], Message, MessageLength, 0);
+		SOCKET CurrentSocket = ReadFds.fd_array[i];
+
+		int RecipientSlot = -1;
+
+		for (int j = 0; j < FD_SETSIZE; j++)
+		{
+			if (AccumulatorSockets[j] == CurrentSocket)
+			{
+				RecipientSlot = j;
+				break;
+			}
+		}
+
+		if (RecipientSlot == -1)
+		{
+			continue;
+		}
+
+		if (CurrentGroupID[RecipientSlot] != GroupID)
+		{
+			continue;
+		}
+
+		send(CurrentSocket, Message, MessageLength, 0);
 	}
 }
 
@@ -361,6 +394,242 @@ void send_help_message(SOCKET ClientSocket)
 	send(ClientSocket, Packet, PacketLength, 0);
 }
 
+//---------- Group chat functions ----------//
+
+int find_group_slot(ChatGroup Groups[])
+{
+	for (int i = 0; i < FD_SETSIZE; i++)
+	{
+		if (Groups[i].Active == false)
+		{
+			return i;
+		}
+	}
+
+	return -1;
+}
+
+int create_group(ChatGroup Groups[])
+{
+	int GroupSlot = find_group_slot(Groups);
+
+	if (GroupSlot == -1)
+	{
+		return -1;
+	}
+
+	Groups[GroupSlot].Active = true;
+	Groups[GroupSlot].GroupID = GroupSlot;
+
+	for (int i = 0; i < FD_SETSIZE; i++)
+	{
+		Groups[GroupSlot].Members[i] = INVALID_SOCKET;
+	}
+
+	return GroupSlot;
+}
+
+int find_group(ChatGroup Groups[], int GroupID)
+{
+	if (GroupID < 0 || GroupID >= FD_SETSIZE)
+	{
+		return -1;
+	}
+
+	if (Groups[GroupID].Active == false)
+	{
+		return -1;
+	}
+
+	return GroupID;
+}
+
+bool is_group_member(ChatGroup Groups[], int GroupID, SOCKET ClientSocket)
+{
+	int GroupSlot = find_group(Groups, GroupID);
+
+	if (GroupSlot == -1)
+	{
+		return false;
+	}
+
+	for (int i = 0; i < FD_SETSIZE; i++)
+	{
+		if (Groups[GroupSlot].Members[i] == ClientSocket)
+		{
+			return true;
+		}
+	}
+
+	return false;
+}
+
+bool add_group_member(ChatGroup Groups[], int GroupID, SOCKET ClientSocket)
+{
+	int GroupSlot = find_group(Groups, GroupID);
+
+	if (GroupSlot == -1)
+	{
+		return false;
+	}
+
+	if (is_group_member(Groups, GroupID, ClientSocket))
+	{
+		return false;
+	}
+
+	for (int i = 0; i < FD_SETSIZE; i++)
+	{
+		if (Groups[GroupSlot].Members[i] == INVALID_SOCKET)
+		{
+			Groups[GroupSlot].Members[i] = ClientSocket;
+			return true;
+		}
+	}
+
+	return false;
+}
+
+bool remove_group_member(ChatGroup Groups[], int GroupID, SOCKET ClientSocket)
+{
+	int GroupSlot = find_group(Groups, GroupID);
+
+	if (GroupSlot == -1)
+	{
+		return false;
+	}
+
+	for (int i = 0; i < FD_SETSIZE; i++)
+	{
+		if (Groups[GroupSlot].Members[i] == ClientSocket)
+		{
+			Groups[GroupSlot].Members[i] = INVALID_SOCKET;
+			return true;
+		}
+	}
+
+	return false;
+}
+
+bool disband_group(ChatGroup Groups[], int GroupID, int CurrentGroupID[], SOCKET AccumulatorSockets[])
+{
+	int GroupSlot = find_group(Groups, GroupID);
+
+	if (GroupSlot == -1)
+	{
+		return false;
+	}
+
+	char PacketBuffer[BUFSIZE];
+	memset(PacketBuffer, '\0', BUFSIZE);
+
+	char Packet[BUFSIZE];
+	int PacketLength;
+
+	char PacketID[BUFSIZE];
+
+	strcpy_s(PacketID, "GROUP_DISBAND_SUCCESS");
+	packet_add_data(PacketBuffer, "GROUPID", GroupID);
+
+	int PacketDataLength = (int)strlen(PacketBuffer);
+	PacketLength = packet_encode(Packet, BUFSIZE, PacketID, PacketBuffer, PacketDataLength);
+
+	for (int i = 0; i < FD_SETSIZE; i++)
+	{
+		SOCKET MemberSocket = Groups[GroupSlot].Members[i];
+
+		if (MemberSocket == INVALID_SOCKET)
+		{
+			continue;
+		}
+
+		for (int j = 0; j < FD_SETSIZE; j++)
+		{
+			if (AccumulatorSockets[j] == MemberSocket)
+			{
+				CurrentGroupID[j] = -1;
+				Groups[GroupSlot].Members[i] = INVALID_SOCKET;
+				send(MemberSocket, Packet, PacketLength, 0);
+				break;
+			}
+		}
+
+		Groups[GroupSlot].Members[i] = INVALID_SOCKET;
+	}
+
+	Groups[GroupSlot].Active = false;
+	Groups[GroupSlot].GroupID = -1;
+
+	return true;
+}
+
+void remove_client_from_all_groups(ChatGroup Groups[], SOCKET ClientSocket)
+{
+	for (int i = 0; i < FD_SETSIZE; i++)
+	{
+		if (Groups[i].Active)
+		{
+			remove_group_member(Groups, i, ClientSocket);
+		}
+	}
+}
+
+bool switch_group(int CurrentGroupID[], int ClientSlot, ChatGroup Groups[], int GroupID, SOCKET ClientSocket)
+{
+	if (GroupID == -1)
+	{
+		CurrentGroupID[ClientSlot] = -1;
+		return true;
+	}
+
+	if (find_group(Groups, GroupID) == -1)
+	{
+		return false;
+	}
+
+	if (!is_group_member(Groups, GroupID, ClientSocket))
+	{
+		return false;
+	}
+
+	CurrentGroupID[ClientSlot] = GroupID;
+	return true;
+}
+
+int create_group(ChatGroup Groups[], SOCKET ClientSocket)
+{
+	int GroupSlot = find_group_slot(Groups);
+
+	if (GroupSlot == -1)
+	{
+		return -1;
+	}
+
+	Groups[GroupSlot].Active = true;
+	Groups[GroupSlot].GroupID = GroupSlot;
+
+	for (int i = 0; i < FD_SETSIZE; i++)
+	{
+		Groups[GroupSlot].Members[i] = INVALID_SOCKET;
+	}
+
+	Groups[GroupSlot].Members[0] = ClientSocket;
+
+	return GroupSlot;
+}
+
+bool is_group_admin(ChatGroup Groups[], int GroupID, SOCKET ClientSocket)
+{
+	int GroupSlot = find_group(Groups, GroupID);
+
+	if (GroupSlot == -1)
+	{
+		return false;
+	}
+
+	return Groups[GroupSlot].Members[0] == ClientSocket;
+}
+
 int main(int argc, char** argv)
 {
 	int Port = PORT_NUMBER;
@@ -377,10 +646,26 @@ int main(int argc, char** argv)
 	char Accumulator[FD_SETSIZE][BUFSIZE] = { 0 };
 	int AccumulatorLength[FD_SETSIZE] = { 0 };
 	SOCKET AccumulatorSockets[FD_SETSIZE];
+	ChatGroup Groups[FD_SETSIZE];
+	int CurrentGroupID[FD_SETSIZE];
 	int Return;
 	for (int i = 0; i < FD_SETSIZE; i++)
 	{
 		AccumulatorSockets[i] = INVALID_SOCKET;
+	}
+	for (int i = 0; i < FD_SETSIZE; i++)
+	{
+		Groups[i].Active = false;
+		Groups[i].GroupID = -1;
+
+		for (int j = 0; j < FD_SETSIZE; j++)
+		{
+			Groups[i].Members[j] = INVALID_SOCKET;
+		}
+	}
+	for (int i = 0; i < FD_SETSIZE; i++)
+	{
+		CurrentGroupID[i] = -1;
 	}
 	if (2 == argc)
 	{
@@ -564,7 +849,7 @@ int main(int argc, char** argv)
 							}
 							else if (0 == strcmp(PacketID, "CHAT"))
 							{
-								send_to_all(ReadFds, Accumulator[AccumulatorIndex], TotalPacketLength);
+								send_to_all(ReadFds, Message, TotalPacketLength, CurrentGroupID, AccumulatorIndex, AccumulatorSockets);
 							}
 							else if (0 == strcmp(PacketID, "LIST"))
 							{
@@ -591,6 +876,73 @@ int main(int argc, char** argv)
 									}
 								}
 								break;
+							}
+							else if (0 == strcmp(PacketID, "GROUP_CREATE"))
+							{
+								int GroupID = create_group(Groups, CurrentSocket);
+
+								char PacketBuffer[BUFSIZE];
+								memset(PacketBuffer, '\0', BUFSIZE);
+
+								char Packet[BUFSIZE];
+								int PacketLength;
+
+								char PacketID[BUFSIZE];
+
+								if (GroupID == -1)
+								{
+									strcpy_s(PacketID, "GROUP_CREATE_FAIL");
+									packet_add_data(PacketBuffer, "MSG", "Failed to create group.");
+								}
+								else
+								{
+									strcpy_s(PacketID, "GROUP_CREATE_SUCCESS");
+									packet_add_data(PacketBuffer, "GROUPID", GroupID);
+								}
+
+								int PacketDataLength = (int)strlen(PacketBuffer);
+								PacketLength = packet_encode(Packet, BUFSIZE, PacketID, PacketBuffer, PacketDataLength);
+
+								send(CurrentSocket, Packet, PacketLength, 0);
+							}
+							else if (0 == strcmp(PacketID, "GROUP_DISBAND"))
+							{
+								char PacketBuffer[BUFSIZE];
+								memset(PacketBuffer, '\0', BUFSIZE);
+
+								char Packet[BUFSIZE];
+								int PacketLength;
+
+								char PacketID[BUFSIZE];
+
+								char GroupIDStr[BUFSIZE];
+								memset(GroupIDStr, '\0', BUFSIZE);
+
+								int GroupIDSize = BUFSIZE;
+
+								packet_parser_data(Message, "GROUPID", GroupIDStr, GroupIDSize);
+
+								int GroupID = atoi(GroupIDStr);
+
+								if (find_group(Groups, GroupID) == -1)
+								{
+									strcpy_s(PacketID, "GROUP_DISBAND_FAIL");
+									packet_add_data(PacketBuffer, "MSG", "Group does not exist.");
+								}
+								else if (!is_group_admin(Groups, GroupID, CurrentSocket))
+								{
+									strcpy_s(PacketID, "GROUP_DISBAND_FAIL");
+									packet_add_data(PacketBuffer, "MSG", "You do not have permission to disband this group.");
+								}
+								else
+								{
+									disband_group(Groups, GroupID, CurrentGroupID, AccumulatorSockets);
+								}
+
+								int PacketDataLength = (int)strlen(PacketBuffer);
+								PacketLength = packet_encode(Packet, BUFSIZE, PacketID, PacketBuffer, PacketDataLength);
+
+								send(CurrentSocket, Packet, PacketLength, 0);
 							}
 							else if (0 == strcmp(PacketID, "WHISPER"))
 							{

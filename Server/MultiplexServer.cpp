@@ -113,6 +113,26 @@ void whisper_to_one(fd_set ReadFds, char Message[], int MessageLength, SOCKET Cl
 	}
 }
 
+void send_user_list(fd_set TempFds, SOCKET ClientSocket)
+{
+	char UserList[BUFSIZE] = "Connected users:";;
+	int UserListLength;
+
+	for (int i = 1; i < TempFds.fd_count; ++i)
+	{
+		if (ClientSocket == TempFds.fd_array[i])
+		{
+			continue;
+		}
+
+		sprintf_s(UserList + strlen(UserList), sizeof(UserList) - strlen(UserList), " %llu", (unsigned long long)TempFds.fd_array[i]);
+	}
+	UserListLength = strlen(UserList);
+	int Result = send(ClientSocket, UserList, UserListLength, 0);
+	printf("User list send result: %d\n", Result);
+	printf("User list: %s\n", UserList);
+}
+
 int main(int argc, char** argv)
 {
 	int Port = PORT_NUMBER;
@@ -213,9 +233,17 @@ int main(int argc, char** argv)
 					}
 					else
 					{ // Message recevied.
+						Message[strcspn(Message, "\r\n")] = '\0';
 						if ('/' == Message[0])
 						{
-							whisper_to_one(ReadFds, Message, Return, TempFds.fd_array[Index]);
+							if (0 == strcmp(Message, "/list"))
+							{
+								send_user_list(ReadFds, TempFds.fd_array[Index]);
+							}
+							else
+							{
+								whisper_to_one(ReadFds, Message, Return, TempFds.fd_array[Index]);
+							}
 						}
 						else
 						{

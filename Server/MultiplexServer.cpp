@@ -312,9 +312,9 @@ int main(int argc, char** argv)
 
 					CurrentGroupID[ClientSlot] = -1;
 
-					send_welcome_message(ClientSocket);
 					send_chat_history(ClientSocket, CurrentGroupID[ClientSlot]);
 
+					send_welcome_message(ClientSocket);
 					session_info_message(ReadFds, ClientSocket);
 					send_notice_message(ReadFds, ClientSocket);
 				}
@@ -324,34 +324,46 @@ int main(int argc, char** argv)
 					Return = recv(TempFds.fd_array[Index], Message, BUFSIZE, 0);
 					if (0 == Return)
 					{ // Connection closed message has arrived.
-						closesocket(TempFds.fd_array[Index]);
-						printf("Connection closed :Socket Handle [%llu]\n", TempFds.fd_array[Index]);
-						FD_CLR(TempFds.fd_array[Index], &ReadFds);
+						SOCKET DisconnectedSocket = TempFds.fd_array[Index];
+
+						printf("Connection closed :Socket Handle [%llu]\n", DisconnectedSocket);
+
+						remove_client_from_all_groups(Groups, DisconnectedSocket, CurrentGroupID, AccumulatorSockets);
+
+						closesocket(DisconnectedSocket);
+						FD_CLR(DisconnectedSocket, &ReadFds);
 
 						for (int i = 0; i < FD_SETSIZE; i++)
 						{
-							if (AccumulatorSockets[i] == TempFds.fd_array[Index])
+							if (AccumulatorSockets[i] == DisconnectedSocket)
 							{
 								AccumulatorSockets[i] = INVALID_SOCKET;
 								AccumulatorLength[i] = 0;
 								memset(Accumulator[i], 0, BUFSIZE);
+								CurrentGroupID[i] = -1;
 								break;
 							}
 						}
 					}
 					else if (0 > Return)
 					{ // recv() function returned error.
-						closesocket(TempFds.fd_array[Index]);
-						printf("Exceptional error :Socket Handle [%llu]\n", TempFds.fd_array[Index]);
-						FD_CLR(TempFds.fd_array[Index], &ReadFds);
+						SOCKET DisconnectedSocket = TempFds.fd_array[Index];
+
+						printf("Exceptional error :Socket Handle [%llu], Error: %d\n", DisconnectedSocket, WSAGetLastError());
+
+						remove_client_from_all_groups(Groups, DisconnectedSocket, CurrentGroupID, AccumulatorSockets);
+
+						closesocket(DisconnectedSocket);
+						FD_CLR(DisconnectedSocket, &ReadFds);
 
 						for (int i = 0; i < FD_SETSIZE; i++)
 						{
-							if (AccumulatorSockets[i] == TempFds.fd_array[Index])
+							if (AccumulatorSockets[i] == DisconnectedSocket)
 							{
 								AccumulatorSockets[i] = INVALID_SOCKET;
 								AccumulatorLength[i] = 0;
 								memset(Accumulator[i], 0, BUFSIZE);
+								CurrentGroupID[i] = -1;
 								break;
 							}
 						}
@@ -445,20 +457,27 @@ int main(int argc, char** argv)
 							}
 							else if (0 == strcmp(PacketID, "QUIT"))
 							{
-								closesocket(TempFds.fd_array[Index]);
-								printf("Client requested to quit :Socket Handle [%llu]\n", TempFds.fd_array[Index]);
-								FD_CLR(TempFds.fd_array[Index], &ReadFds);
+								SOCKET DisconnectedSocket = TempFds.fd_array[Index];
+
+								printf("Client requested to quit :Socket Handle [%llu]\n", DisconnectedSocket);
+
+								remove_client_from_all_groups(Groups, DisconnectedSocket, CurrentGroupID, AccumulatorSockets);
+
+								closesocket(DisconnectedSocket);
+								FD_CLR(DisconnectedSocket, &ReadFds);
 
 								for (int i = 0; i < FD_SETSIZE; i++)
 								{
-									if (AccumulatorSockets[i] == TempFds.fd_array[Index])
+									if (AccumulatorSockets[i] == DisconnectedSocket)
 									{
 										AccumulatorSockets[i] = INVALID_SOCKET;
 										AccumulatorLength[i] = 0;
 										memset(Accumulator[i], 0, BUFSIZE);
+										CurrentGroupID[i] = -1;
 										break;
 									}
 								}
+
 								break;
 							}
 							else if (0 == strcmp(PacketID, "GROUP_CREATE"))

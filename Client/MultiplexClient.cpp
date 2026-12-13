@@ -410,14 +410,14 @@ int main(int argc, char** argv)
 							printf("---------- End of Chat History ----------\n");
 						}
 
+						printf("enter messages : ");
+
 						int RemainingLength = AccumulatorLength - TotalPacketLength;
 						memmove(Accumulator, Accumulator + TotalPacketLength, RemainingLength);
 
 						AccumulatorLength = RemainingLength;
 						Accumulator[AccumulatorLength] = '\0';
 					}
-
-					printf("enter messages : ");
 				}
 			}
 		}

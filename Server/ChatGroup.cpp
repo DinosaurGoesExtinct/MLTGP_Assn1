@@ -8,6 +8,7 @@
 #include "../Shared/Response.h"
 
 #define BUFSIZE 1024
+#define MAX_CHAT 100
 
 //---------- Helper Functions ----------//
 
@@ -114,13 +115,20 @@ bool remove_group_member(ChatGroup Groups[], int GroupID, SOCKET ClientSocket)
 
 	return false;
 }
-void remove_client_from_all_groups(ChatGroup Groups[], SOCKET ClientSocket)
+void remove_client_from_all_groups(ChatGroup Groups[], SOCKET ClientSocket, int CurrentGroupID[], SOCKET AccumulatorSockets[])
 {
-	for (int i = 0; i < FD_SETSIZE; i++)
+	for (int i = 0; i < MAX_CHATS; i++)
 	{
-		if (Groups[i].Active)
+		if (Groups[i].Active && is_group_member(Groups, Groups[i].GroupID, ClientSocket))
 		{
-			remove_group_member(Groups, i, ClientSocket);
+			if (is_group_admin(Groups, Groups[i].GroupID, ClientSocket))
+			{
+				disband_group(Groups, Groups[i].GroupID, CurrentGroupID, AccumulatorSockets, ClientSocket);
+			}
+			else
+			{
+				remove_group_member(Groups, Groups[i].GroupID, ClientSocket);
+			}
 		}
 	}
 }
@@ -189,6 +197,7 @@ bool disband_group(ChatGroup Groups[], int GroupID, int CurrentGroupID[], SOCKET
 				if (CurrentGroupID[j] == GroupID)
 				{
 					CurrentGroupID[j] = -1;
+					send_chat_history(MemberSocket, -1);
 				}
 				Groups[GroupSlot].Members[i] = INVALID_SOCKET;
 
@@ -202,6 +211,14 @@ bool disband_group(ChatGroup Groups[], int GroupID, int CurrentGroupID[], SOCKET
 		}
 
 		Groups[GroupSlot].Members[i] = INVALID_SOCKET;
+	}
+
+	int HistoryIndex = GroupID + 1;
+
+	if (HistoryIndex >= 0 && HistoryIndex < MAX_CHATS + 1)
+	{
+		memset(ChatHistory[HistoryIndex], 0, sizeof(ChatHistory[HistoryIndex]));
+		ChatHistoryCount[HistoryIndex] = 0;
 	}
 
 	Groups[GroupSlot].Active = false;
@@ -278,6 +295,7 @@ bool leave_group(ChatGroup Groups[], int GroupID, SOCKET ClientSocket, int Curre
 		if (CurrentGroupID[ClientSlot] == GroupID)
 		{
 			CurrentGroupID[ClientSlot] = -1;
+			send_chat_history(ClientSocket, -1);
 		}
 
 		char Msg[BUFSIZE];
@@ -344,6 +362,7 @@ bool kick_group_member(ChatGroup Groups[], int GroupID, SOCKET ClientSocket, SOC
 		if (CurrentGroupID[TargetClientSlot] == GroupID)
 		{
 			CurrentGroupID[TargetClientSlot] = -1;
+			send_chat_history(TargetSocket, -1);
 		}
 
 		char Msg1[BUFSIZE];

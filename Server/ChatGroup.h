@@ -18,7 +18,7 @@ bool is_group_admin(ChatGroup Groups[], int GroupID, SOCKET ClientSocket);
 
 bool add_group_member(ChatGroup Groups[], int GroupID, SOCKET ClientSocket);
 bool remove_group_member(ChatGroup Groups[], int GroupID, SOCKET ClientSocket);
-void remove_client_from_all_groups(ChatGroup Groups[], SOCKET ClientSocket);
+void remove_client_from_all_groups(ChatGroup Groups[], SOCKET ClientSocket, int CurrentGroupID[], SOCKET AccumulatorSockets[]);
 
 //---------- High level Functions ----------//
 int create_group(ChatGroup Groups[], SOCKET ClientSocket);

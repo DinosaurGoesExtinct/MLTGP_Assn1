@@ -379,7 +379,8 @@ void send_help_message(SOCKET ClientSocket)
 		"/creategroup - Create a group chat\n"
 		"/disbandgroup <group_id> - Disband a group chat\n"
 		"/invitegroup <group_id> <session_id> - Invite a user to a group chat\n"
-		"/selectgroup <group_id> - Sets your current chat group (-1 is Global chat)\n";
+		"/selectgroup <group_id> - Sets your current chat group (-1 is Global chat)\n"
+		"/kickmember <group_id> <session_id> - Kicks the user from the group\n";
 
 	char PacketBuffer[BUFSIZE];
 	memset(PacketBuffer, '\0', BUFSIZE);
@@ -732,6 +733,115 @@ bool leave_group(ChatGroup Groups[], int GroupID, SOCKET ClientSocket, int Curre
 		PacketLength = packet_encode(Packet, BUFSIZE, PacketID, PacketBuffer, PacketDataLength);
 
 		send(ClientSocket, Packet, PacketLength, 0);
+		return true;
+	}
+
+	return false;
+}
+
+bool kick_group_member(ChatGroup Groups[], int GroupID, SOCKET ClientSocket, SOCKET TargetSocket, int CurrentGroupID[], int TargetClientSlot)
+{
+	char PacketBuffer[BUFSIZE];
+	memset(PacketBuffer, '\0', BUFSIZE);
+
+	char Packet[BUFSIZE];
+	int PacketLength;
+
+	char PacketID[BUFSIZE];
+
+	int GroupSlot = find_group(Groups, GroupID);
+
+	if (GroupSlot == -1)
+	{
+		strcpy_s(PacketID, "GROUP_KICK_FAIL");
+		packet_add_data(PacketBuffer, "MSG", "Group does not exist.");
+
+		int PacketDataLength = (int)strlen(PacketBuffer);
+		PacketLength = packet_encode(Packet, BUFSIZE, PacketID, PacketBuffer, PacketDataLength);
+
+		send(ClientSocket, Packet, PacketLength, 0);
+
+		return false;
+	}
+
+	if (!is_group_member(Groups, GroupID, ClientSocket))
+	{
+		strcpy_s(PacketID, "GROUP_KICK_FAIL");
+		packet_add_data(PacketBuffer, "MSG", "You are not a member of this group.");
+
+		int PacketDataLength = (int)strlen(PacketBuffer);
+		PacketLength = packet_encode(Packet, BUFSIZE, PacketID, PacketBuffer, PacketDataLength);
+
+		send(ClientSocket, Packet, PacketLength, 0);
+
+		return false;
+	}
+
+	if (!is_group_admin(Groups, GroupID, ClientSocket))
+	{
+		strcpy_s(PacketID, "GROUP_KICK_FAIL");
+		packet_add_data(PacketBuffer, "MSG", "You do not have permission to kick members.");
+
+		int PacketDataLength = (int)strlen(PacketBuffer);
+		PacketLength = packet_encode(Packet, BUFSIZE, PacketID, PacketBuffer, PacketDataLength);
+
+		send(ClientSocket, Packet, PacketLength, 0);
+
+		return false;
+	}
+
+	if (!is_group_member(Groups, GroupID, TargetSocket))
+	{
+		strcpy_s(PacketID, "GROUP_KICK_FAIL");
+		packet_add_data(PacketBuffer, "MSG", "Target user is not a member of this group.");
+
+		int PacketDataLength = (int)strlen(PacketBuffer);
+		PacketLength = packet_encode(Packet, BUFSIZE, PacketID, PacketBuffer, PacketDataLength);
+
+		send(ClientSocket, Packet, PacketLength, 0);
+
+		return false;
+	}
+
+	if (ClientSocket == TargetSocket)
+	{
+		strcpy_s(PacketID, "GROUP_KICK_FAIL");
+		packet_add_data(PacketBuffer, "MSG", "You cannot kick yourself.");
+
+		int PacketDataLength = (int)strlen(PacketBuffer);
+		PacketLength = packet_encode(Packet, BUFSIZE, PacketID, PacketBuffer, PacketDataLength);
+
+		send(ClientSocket, Packet, PacketLength, 0);
+
+		return false;
+	}
+
+	if (remove_group_member(Groups, GroupID, TargetSocket))
+	{
+		if (CurrentGroupID[TargetClientSlot] == GroupID)
+		{
+			CurrentGroupID[TargetClientSlot] = -1;
+		}
+
+		strcpy_s(PacketID, "GROUP_KICK_SUCCESS");
+		packet_add_data(PacketBuffer, "MSG", "Member kicked successfully.");
+
+		int PacketDataLength = (int)strlen(PacketBuffer);
+		PacketLength = packet_encode(Packet, BUFSIZE, PacketID, PacketBuffer, PacketDataLength);
+
+		send(ClientSocket, Packet, PacketLength, 0);
+
+		memset(PacketBuffer, '\0', BUFSIZE);
+		memset(Packet, '\0', BUFSIZE);
+
+		strcpy_s(PacketID, "GROUP_KICKED");
+		packet_add_data(PacketBuffer, "MSG", "You have been kicked from the group.");
+
+		PacketDataLength = (int)strlen(PacketBuffer);
+		PacketLength = packet_encode(Packet, BUFSIZE, PacketID, PacketBuffer, PacketDataLength);
+
+		send(TargetSocket, Packet, PacketLength, 0);
+
 		return true;
 	}
 
@@ -1143,6 +1253,43 @@ int main(int argc, char** argv)
 								int GroupID = atoi(GroupIDStr);
 
 								leave_group(Groups, GroupID, CurrentSocket, CurrentGroupID, AccumulatorIndex, AccumulatorSockets);
+							}
+							else if (0 == strcmp(PacketID, "GROUP_KICK"))
+							{
+								char PacketBuffer[BUFSIZE];
+								memset(PacketBuffer, '\0', BUFSIZE);
+
+								char Packet[BUFSIZE];
+								int PacketLength;
+
+								char PacketID[BUFSIZE];
+
+								char TargetSocket[BUFSIZE];
+								memset(TargetSocket, '\0', BUFSIZE);
+								char GroupIDStr[BUFSIZE];
+								memset(GroupIDStr, '\0', BUFSIZE);
+
+								int TargetSocketSize = BUFSIZE;
+								int GroupIDSize = BUFSIZE;
+
+								packet_parser_data(Message, "GROUPID", GroupIDStr, GroupIDSize);
+								packet_parser_data(Message, "TARGET", TargetSocket, TargetSocketSize);
+
+								SOCKET Target = atoi(TargetSocket);
+								int GroupID = atoi(GroupIDStr);
+
+								int TargetClientSlot = -1;
+
+								for (int i = 0; i < FD_SETSIZE; i++)
+								{
+									if (AccumulatorSockets[i] == Target)
+									{
+										TargetClientSlot = i;
+										break;
+									}
+								}
+
+								kick_group_member(Groups, GroupID, CurrentSocket, Target, CurrentGroupID, TargetClientSlot);
 							}
 							else if (0 == strcmp(PacketID, "WHISPER"))
 							{

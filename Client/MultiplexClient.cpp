@@ -406,6 +406,60 @@ int main(int argc, char** argv)
 
 					packet_add_data(PacketBuffer, "GROUPID", (int)GroupID);
 				}
+				else if (0 == strncmp(Message, "/kickmember ", 12))
+				{
+					strcpy_s(PacketID, "GROUP_KICK");
+
+					char* GroupIDStart = strchr(Message, ' ');
+					int TargetSocket;
+					int GroupID;
+
+					if (GroupIDStart != NULL)
+					{
+						char* GroupIDEnd;
+						long GroupIDValue = strtol(GroupIDStart, &GroupIDEnd, 10);
+
+						if (GroupIDEnd == GroupIDStart || *GroupIDEnd != ' ')
+						{
+							GroupID = -2;
+							TargetSocket = -1;
+						}
+						else
+						{
+							GroupID = (int)GroupIDValue;
+
+							char* TargetStart = strchr(GroupIDEnd, ' ');
+
+							if (TargetStart != NULL)
+							{
+								char* TargetEnd;
+
+								long TargetSocketValue = strtol(TargetStart, &TargetEnd, 10);
+
+								if (TargetEnd == TargetStart || *TargetEnd != '\0')
+								{
+									TargetSocket = -1;
+								}
+								else
+								{
+									TargetSocket = (int)TargetSocketValue;
+								}
+							}
+							else
+							{
+								TargetSocket = -1;
+							}
+						}
+					}
+					else
+					{
+						GroupID = -2;
+						TargetSocket = -1;
+					}
+
+					packet_add_data(PacketBuffer, "GROUPID", GroupID);
+					packet_add_data(PacketBuffer, "TARGET", TargetSocket);
+					}
 				else
 				{
 					packet_add_data(PacketBuffer, "MSG", Message);
@@ -521,7 +575,8 @@ int main(int argc, char** argv)
 							0 == strcmp(PacketID, "HELP") || 0 == strcmp(PacketID, "WHISPER_FAIL") || 0 == strcmp(PacketID, "GROUP_CREATE_FAIL") ||
 							0 == strcmp(PacketID, "GROUP_DISBAND_FAIL") || 0 == strcmp(PacketID, "GROUP_INVITE_SUCCESS") || 0 == strcmp(PacketID, "GROUP_INVITE_FAIL") ||
 							0 == strcmp(PacketID, "GROUP_SELECT_FAIL") || 0 == strcmp(PacketID, "GROUP_SELECT_SUCCESS") || 00 == strcmp(PacketID, "GROUP_LEAVE_SUCCESS") ||
-							0 == strcmp(PacketID, "GROUP_LEAVE_FAIL"))
+							0 == strcmp(PacketID, "GROUP_LEAVE_FAIL") || 0 == strcmp(PacketID, "GROUP_KICK_SUCCESS") || 0 == strcmp(PacketID, "GROUP_KICK_FAIL") ||
+							0 == strcmp(PacketID, "GROUP_KICKED"))
 						{
 							packet_parser_data(PacketData, "MSG", NewMessage, NewMessageSize);
 

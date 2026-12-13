@@ -385,6 +385,27 @@ int main(int argc, char** argv)
 
 					packet_add_data(PacketBuffer, "GROUPID", (int)GroupID);
 				}
+				else if (0 == strncmp(Message, "/leavegroup ", 12))
+				{
+					strcpy_s(PacketID, "GROUP_LEAVE");
+
+					char* FirstSpace = strchr(Message, ' ');
+
+					char* End;
+					long GroupID = -1;
+
+					if (FirstSpace != NULL)
+					{
+						GroupID = strtol(FirstSpace + 1, &End, 10);
+
+						if (End == FirstSpace + 1 || *End != '\0')
+						{
+							GroupID = -1;
+						}
+					}
+
+					packet_add_data(PacketBuffer, "GROUPID", (int)GroupID);
+				}
 				else
 				{
 					packet_add_data(PacketBuffer, "MSG", Message);
@@ -499,7 +520,8 @@ int main(int argc, char** argv)
 							0 == strcmp(PacketID, "CHAT") || 0 == strcmp(PacketID, "WHISPER_SUCCESS") || 0 == strcmp(PacketID, "LIST") ||
 							0 == strcmp(PacketID, "HELP") || 0 == strcmp(PacketID, "WHISPER_FAIL") || 0 == strcmp(PacketID, "GROUP_CREATE_FAIL") ||
 							0 == strcmp(PacketID, "GROUP_DISBAND_FAIL") || 0 == strcmp(PacketID, "GROUP_INVITE_SUCCESS") || 0 == strcmp(PacketID, "GROUP_INVITE_FAIL") ||
-							0 == strcmp(PacketID, "GROUP_SELECT_FAIL") || 0 == strcmp(PacketID, "GROUP_SELECT_SUCCESS"))
+							0 == strcmp(PacketID, "GROUP_SELECT_FAIL") || 0 == strcmp(PacketID, "GROUP_SELECT_SUCCESS") || 00 == strcmp(PacketID, "GROUP_LEAVE_SUCCESS") ||
+							0 == strcmp(PacketID, "GROUP_LEAVE_FAIL"))
 						{
 							packet_parser_data(PacketData, "MSG", NewMessage, NewMessageSize);
 

@@ -561,7 +561,10 @@ bool disband_group(ChatGroup Groups[], int GroupID, int CurrentGroupID[], SOCKET
 		{
 			if (AccumulatorSockets[j] == MemberSocket)
 			{
-				CurrentGroupID[j] = -1;
+				if (CurrentGroupID[j] == GroupID)
+				{
+					CurrentGroupID[j] = -1;
+				}
 				Groups[GroupSlot].Members[i] = INVALID_SOCKET;
 				send(MemberSocket, Packet, PacketLength, 0);
 				break;
@@ -670,6 +673,69 @@ bool is_group_admin(ChatGroup Groups[], int GroupID, SOCKET ClientSocket)
 	}
 
 	return Groups[GroupSlot].Members[0] == ClientSocket;
+}
+
+bool leave_group(ChatGroup Groups[], int GroupID, SOCKET ClientSocket, int CurrentGroupID[], int ClientSlot, SOCKET AccumulatorSockets[])
+{
+	char PacketBuffer[BUFSIZE];
+	memset(PacketBuffer, '\0', BUFSIZE);
+
+	char Packet[BUFSIZE];
+	int PacketLength;
+
+	char PacketID[BUFSIZE];
+
+	int GroupSlot = find_group(Groups, GroupID);
+
+	if (GroupSlot == -1)
+	{
+		strcpy_s(PacketID, "GROUP_LEAVE_FAIL");
+		packet_add_data(PacketBuffer, "MSG", "Group does not exist.");
+
+		int PacketDataLength = (int)strlen(PacketBuffer);
+		PacketLength = packet_encode(Packet, BUFSIZE, PacketID, PacketBuffer, PacketDataLength);
+
+		send(ClientSocket, Packet, PacketLength, 0);
+
+		return false;
+	}
+
+	if (!is_group_member(Groups, GroupID, ClientSocket))
+	{
+		strcpy_s(PacketID, "GROUP_LEAVE_FAIL");
+		packet_add_data(PacketBuffer, "MSG", "You are not a member of this group.");
+
+		int PacketDataLength = (int)strlen(PacketBuffer);
+		PacketLength = packet_encode(Packet, BUFSIZE, PacketID, PacketBuffer, PacketDataLength);
+
+		send(ClientSocket, Packet, PacketLength, 0);
+
+		return false;
+	}
+
+	if (is_group_admin(Groups, GroupID, ClientSocket))
+	{
+		return disband_group(Groups, GroupID, CurrentGroupID, AccumulatorSockets);
+	}
+
+	if (remove_group_member(Groups, GroupID, ClientSocket))
+	{
+		if (CurrentGroupID[ClientSlot] == GroupID)
+		{
+			CurrentGroupID[ClientSlot] = -1;
+		}
+
+		strcpy_s(PacketID, "GROUP_LEAVE_SUCCESS");
+		packet_add_data(PacketBuffer, "MSG", "You have left the group successfully.");
+
+		int PacketDataLength = (int)strlen(PacketBuffer);
+		PacketLength = packet_encode(Packet, BUFSIZE, PacketID, PacketBuffer, PacketDataLength);
+
+		send(ClientSocket, Packet, PacketLength, 0);
+		return true;
+	}
+
+	return false;
 }
 
 int main(int argc, char** argv)
@@ -1064,6 +1130,19 @@ int main(int argc, char** argv)
 								int GroupID = atoi(GroupIDStr);
 
 								switch_group(CurrentGroupID, AccumulatorIndex, Groups, GroupID, CurrentSocket);
+							}
+							else if (0 == strcmp(PacketID, "GROUP_LEAVE"))
+							{
+								char GroupIDStr[BUFSIZE];
+								memset(GroupIDStr, '\0', BUFSIZE);
+
+								int GroupIDSize = BUFSIZE;
+
+								packet_parser_data(Message, "GROUPID", GroupIDStr, GroupIDSize);
+
+								int GroupID = atoi(GroupIDStr);
+
+								leave_group(Groups, GroupID, CurrentSocket, CurrentGroupID, AccumulatorIndex, AccumulatorSockets);
 							}
 							else if (0 == strcmp(PacketID, "WHISPER"))
 							{

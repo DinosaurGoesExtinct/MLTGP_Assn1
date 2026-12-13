@@ -375,7 +375,10 @@ void send_help_message(SOCKET ClientSocket)
 		"/list - List all connected users\n"
 		"/help - Show this help message\n"
 		"/quit - Disconnect from the server\n"
-		"/whisper <session_id> <message> - Send a private message to a specific user\n";
+		"/whisper <session_id> <message> - Send a private message to a specific user\n"
+		"/creategroup - Create a group chat\n"
+		"/disbandgroup <group_id> - Disband a group chat\n"
+		"/invitegroup <group_id> <session_id> - Invite a user to a group chat\n";
 
 	char PacketBuffer[BUFSIZE];
 	memset(PacketBuffer, '\0', BUFSIZE);
@@ -394,6 +397,21 @@ void send_help_message(SOCKET ClientSocket)
 	send(ClientSocket, Packet, PacketLength, 0);
 }
 
+//---------- Socket Validation ----------//
+
+bool is_socket_connected(SOCKET TargetSocket, SOCKET AccumulatorSockets[])
+{
+	for (int i = 0; i < FD_SETSIZE; i++)
+	{
+		if (AccumulatorSockets[i] == TargetSocket)
+		{
+			return true;
+		}
+	}
+
+	return false;
+}
+
 //---------- Group chat functions ----------//
 
 int find_group_slot(ChatGroup Groups[])
@@ -407,26 +425,6 @@ int find_group_slot(ChatGroup Groups[])
 	}
 
 	return -1;
-}
-
-int create_group(ChatGroup Groups[])
-{
-	int GroupSlot = find_group_slot(Groups);
-
-	if (GroupSlot == -1)
-	{
-		return -1;
-	}
-
-	Groups[GroupSlot].Active = true;
-	Groups[GroupSlot].GroupID = GroupSlot;
-
-	for (int i = 0; i < FD_SETSIZE; i++)
-	{
-		Groups[GroupSlot].Members[i] = INVALID_SOCKET;
-	}
-
-	return GroupSlot;
 }
 
 int find_group(ChatGroup Groups[], int GroupID)
@@ -478,11 +476,26 @@ bool add_group_member(ChatGroup Groups[], int GroupID, SOCKET ClientSocket)
 		return false;
 	}
 
+	char PacketBuffer[BUFSIZE];
+	memset(PacketBuffer, '\0', BUFSIZE);
+
+	char Packet[BUFSIZE];
+	int PacketLength;
+
+	char PacketID[BUFSIZE];
+
+	strcpy_s(PacketID, "GROUP_INVITE_NOTIFY");
+	packet_add_data(PacketBuffer, "GROUPID", GroupID);
+
+	int PacketDataLength = (int)strlen(PacketBuffer);
+	PacketLength = packet_encode(Packet, BUFSIZE, PacketID, PacketBuffer, PacketDataLength);
+
 	for (int i = 0; i < FD_SETSIZE; i++)
 	{
 		if (Groups[GroupSlot].Members[i] == INVALID_SOCKET)
 		{
 			Groups[GroupSlot].Members[i] = ClientSocket;
+			send(ClientSocket, Packet, PacketLength, 0);
 			return true;
 		}
 	}
@@ -937,6 +950,72 @@ int main(int argc, char** argv)
 								else
 								{
 									disband_group(Groups, GroupID, CurrentGroupID, AccumulatorSockets);
+								}
+
+								int PacketDataLength = (int)strlen(PacketBuffer);
+								PacketLength = packet_encode(Packet, BUFSIZE, PacketID, PacketBuffer, PacketDataLength);
+
+								send(CurrentSocket, Packet, PacketLength, 0);
+							}
+							else if (0 == strcmp(PacketID, "GROUP_INVITE"))
+							{
+								char PacketBuffer[BUFSIZE];
+								memset(PacketBuffer, '\0', BUFSIZE);
+
+								char Packet[BUFSIZE];
+								int PacketLength;
+
+								char PacketID[BUFSIZE];
+
+								char TargetSocket[BUFSIZE];
+								memset(TargetSocket, '\0', BUFSIZE);
+								char GroupIDStr[BUFSIZE];
+								memset(GroupIDStr, '\0', BUFSIZE);
+
+								int TargetSocketSize = BUFSIZE;
+								int GroupIDSize = BUFSIZE;
+
+								packet_parser_data(Message, "GROUPID", GroupIDStr, GroupIDSize);
+								packet_parser_data(Message, "TARGET", TargetSocket, TargetSocketSize);
+
+								SOCKET Target = atoi(TargetSocket);
+								int GroupID = atoi(GroupIDStr);
+
+								if (find_group(Groups, GroupID) != -1)
+								{
+									if (is_group_admin(Groups, GroupID, CurrentSocket))
+									{
+										if (is_socket_connected(Target, AccumulatorSockets))
+										{
+											bool added = add_group_member(Groups, GroupID, Target);
+
+											if (!added)
+											{
+												strcpy_s(PacketID, "GROUP_INVITE_FAIL");
+												packet_add_data(PacketBuffer, "MSG", "Failed to add member to group.");
+											}
+											else
+											{
+												strcpy_s(PacketID, "GROUP_INVITE_SUCCESS");
+												packet_add_data(PacketBuffer, "MSG", "Member added to group successfully.");
+											}
+										}
+										else
+										{
+											strcpy_s(PacketID, "GROUP_INVITE_FAIL");
+											packet_add_data(PacketBuffer, "MSG", "User does not exist.");
+										}
+									}
+									else
+									{
+										strcpy_s(PacketID, "GROUP_INVITE_FAIL");
+										packet_add_data(PacketBuffer, "MSG", "You do not have permission to invite others to this group.");
+									}
+								}
+								else
+								{
+									strcpy_s(PacketID, "GROUP_INVITE_FAIL");
+									packet_add_data(PacketBuffer, "MSG", "Group does not exist.");
 								}
 
 								int PacketDataLength = (int)strlen(PacketBuffer);

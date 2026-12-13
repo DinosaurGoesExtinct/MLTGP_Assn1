@@ -293,9 +293,6 @@ int main(int argc, char** argv)
 				{
 					strcpy_s(PacketID, "GROUP_DISBAND");
 
-					int MsgPos = 0;
-					char TargetSocket[BUFSIZE];
-
 					char* FirstSpace = strchr(Message, ' ');
 
 					char* End;
@@ -312,6 +309,70 @@ int main(int argc, char** argv)
 					}
 
 					packet_add_data(PacketBuffer, "GROUPID", (int)GroupID);
+				}
+				else if (0 == strncmp(Message, "/invitegroup ", 13))
+				{
+					strcpy_s(PacketID, "GROUP_INVITE");
+
+					char* GroupIDStart = strchr(Message, ' ');
+					int TargetSocket;
+					int GroupID;
+
+					if (GroupIDStart != NULL)
+					{
+						while (*GroupIDStart == ' ')
+						{
+							GroupIDStart++;
+						}
+
+						char* GroupIDEnd;
+						long GroupIDValue = strtol(GroupIDStart, &GroupIDEnd, 10);
+
+						if (GroupIDEnd == GroupIDStart || *GroupIDEnd != ' ')
+						{
+							GroupID = -2;
+							TargetSocket = -1;
+						}
+						else
+						{
+							GroupID = (int)GroupIDValue;
+
+							char* TargetStart = strchr(GroupIDEnd, ' ');
+
+							if (TargetStart != NULL)
+							{
+								while (*TargetStart == ' ')
+								{
+									TargetStart++;
+								}
+
+								char* TargetEnd;
+
+								long TargetSocketValue = strtol(TargetStart, &TargetEnd, 10);
+
+								if (TargetEnd == TargetStart || *TargetEnd != '\0')
+								{
+									TargetSocket = -1;
+								}
+								else
+								{
+									TargetSocket = (int)TargetSocketValue;
+								}
+							}
+							else
+							{
+								TargetSocket = -1;
+							}
+						}
+					}
+					else
+					{
+						GroupID = -2;
+						TargetSocket = -1;
+					}
+
+					packet_add_data(PacketBuffer, "GROUPID", GroupID);
+					packet_add_data(PacketBuffer, "TARGET", TargetSocket);
 				}
 				else
 				{
@@ -426,7 +487,7 @@ int main(int argc, char** argv)
 						else if (0 == strcmp(PacketID, "WELCOME") || 0 == strcmp(PacketID, "NOTICE") || 0 == strcmp(PacketID, "INFO") ||
 							0 == strcmp(PacketID, "CHAT") || 0 == strcmp(PacketID, "WHISPER_SUCCESS") || 0 == strcmp(PacketID, "LIST") ||
 							0 == strcmp(PacketID, "HELP") || 0 == strcmp(PacketID, "WHISPER_FAIL") || 0 == strcmp(PacketID, "GROUP_CREATE_FAIL") ||
-							0 == strcmp(PacketID, "GROUP_DISBAND_FAIL"))
+							0 == strcmp(PacketID, "GROUP_DISBAND_FAIL") || 0 == strcmp(PacketID, "GROUP_INVITE_SUCCESS") || 0 == strcmp(PacketID, "GROUP_INVITE_FAIL"))
 						{
 							packet_parser_data(PacketData, "MSG", NewMessage, NewMessageSize);
 
@@ -453,6 +514,13 @@ int main(int argc, char** argv)
 							int GroupIDLength = BUFSIZE;
 							packet_parser_data(PacketData, "GROUPID", GroupID, GroupIDLength);
 							printf("Group has been disbanded. ID: %s\n", GroupID);
+						}
+						else if (0 == strcmp(PacketID, "GROUP_INVITE_NOTIFY"))
+						{
+							char GroupID[BUFSIZE];
+							int GroupIDLength = BUFSIZE;
+							packet_parser_data(PacketData, "GROUPID", GroupID, GroupIDLength);
+							printf("You have been added to a group. ID: %s\n", GroupID);
 						}
 
 						printf("Bytes received : %d\n", TotalPacketLength);

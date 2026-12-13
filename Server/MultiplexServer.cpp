@@ -3,6 +3,7 @@
 #include <winsock2.h>
 #include <string>
 #include "ChatGroup.h"
+#include "ChatHistory.h"
 
 #include "../Shared/Packet.h"
 #include "../Shared/Response.h"
@@ -10,6 +11,7 @@
 #pragma comment(lib, "Ws2_32.lib")
 #define BUFSIZE 1024
 #define PORT_NUMBER 7890
+#define MAX_CHATS 100
 
 //---------- Message sending functions ----------//
 
@@ -55,9 +57,14 @@ void send_notice_message(fd_set ReadFds, SOCKET ClientSocket)
 	}
 }
 
-void send_to_all(fd_set ReadFds, char Message[], int MessageLength, int CurrentGroupID[], int SenderSlot, SOCKET AccumulatorSockets[])
+void send_to_all(fd_set ReadFds, char Message[], int CurrentGroupID[], int SenderSlot, SOCKET AccumulatorSockets[])
 {
 	int GroupID = CurrentGroupID[SenderSlot];
+
+	char FormattedMessage[BUFSIZE];
+	sprintf_s(FormattedMessage, BUFSIZE, "[%llu]: %s", AccumulatorSockets[SenderSlot], Message);
+
+	save_chat_history(GroupID, FormattedMessage);
 
 	for (int i = 1; i < ReadFds.fd_count; ++i)
 	{
@@ -65,7 +72,7 @@ void send_to_all(fd_set ReadFds, char Message[], int MessageLength, int CurrentG
 
 		int RecipientSlot = -1;
 
-		for (int j = 0; j < FD_SETSIZE; j++)
+		for (int j = 0; j < FD_SETSIZE; ++j)
 		{
 			if (AccumulatorSockets[j] == CurrentSocket)
 			{
@@ -84,7 +91,7 @@ void send_to_all(fd_set ReadFds, char Message[], int MessageLength, int CurrentG
 			continue;
 		}
 
-		send(CurrentSocket, Message, MessageLength, 0);
+		send_response(CurrentSocket, FormattedMessage);
 	}
 }
 
@@ -194,7 +201,7 @@ int main(int argc, char** argv)
 	char Accumulator[FD_SETSIZE][BUFSIZE] = { 0 };
 	int AccumulatorLength[FD_SETSIZE] = { 0 };
 	SOCKET AccumulatorSockets[FD_SETSIZE];
-	ChatGroup Groups[FD_SETSIZE];
+	ChatGroup Groups[MAX_CHATS];
 	int CurrentGroupID[FD_SETSIZE];
 	int Return;
 	for (int i = 0; i < FD_SETSIZE; i++)
@@ -206,7 +213,7 @@ int main(int argc, char** argv)
 		Groups[i].Active = false;
 		Groups[i].GroupID = -1;
 
-		for (int j = 0; j < FD_SETSIZE; j++)
+		for (int j = 0; j < MAX_CHATS; j++)
 		{
 			Groups[i].Members[j] = INVALID_SOCKET;
 		}
@@ -272,22 +279,44 @@ int main(int argc, char** argv)
 				if (TempFds.fd_array[Index] == ServerSocket)
 				{ // New connection requested by new client.
 					ClientSocket = accept(ServerSocket, (SOCKADDR*)&ClientAddr, &ClientLen);
+
+					if (ClientSocket == INVALID_SOCKET)
+					{
+						printf("accept() failed. Error: %d\n", WSAGetLastError());
+						continue;
+					}
+
 					FD_SET(ClientSocket, &ReadFds);
+
+					int ClientSlot = -1;
 
 					for (int i = 0; i < FD_SETSIZE; i++)
 					{
-						if (AccumulatorSockets[i] == INVALID_SOCKET && ClientSocket != INVALID_SOCKET)
+						if (AccumulatorSockets[i] == INVALID_SOCKET)
 						{
 							AccumulatorSockets[i] = ClientSocket;
+							ClientSlot = i;
 							break;
 						}
 					}
 
+					if (ClientSlot == -1)
+					{
+						printf("No available client slots.\n");
+						closesocket(ClientSocket);
+						FD_CLR(ClientSocket, &ReadFds);
+						continue;
+					}
+
 					printf("New Client Accepted : Socket Handle [%llu]\n", ClientSocket);
 
+					CurrentGroupID[ClientSlot] = -1;
+
 					send_welcome_message(ClientSocket);
-					session_info_message(ReadFds, ClientSocket); // send previous connected clients info to this new connected client.
-					send_notice_message(ReadFds, ClientSocket); // send this new connected client info to all previous connected clients.
+					send_chat_history(ClientSocket, CurrentGroupID[ClientSlot]);
+
+					session_info_message(ReadFds, ClientSocket);
+					send_notice_message(ReadFds, ClientSocket);
 				}
 				else
 				{ // Something to read from socket.
@@ -397,7 +426,14 @@ int main(int argc, char** argv)
 							}
 							else if (0 == strcmp(PacketID, "CHAT"))
 							{
-								send_to_all(ReadFds, Message, TotalPacketLength, CurrentGroupID, AccumulatorIndex, AccumulatorSockets);
+								char NewMessage[BUFSIZE];
+								memset(NewMessage, '\0', BUFSIZE);
+
+								int NewMessageSize = BUFSIZE;
+
+								packet_parser_data(Message, "MSG", NewMessage, NewMessageSize);
+
+								send_to_all(ReadFds, NewMessage, CurrentGroupID, AccumulatorIndex, AccumulatorSockets);
 							}
 							else if (0 == strcmp(PacketID, "LIST"))
 							{

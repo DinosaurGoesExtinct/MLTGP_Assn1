@@ -99,8 +99,6 @@ int packet_encode(char Packet[], const int MaxBufferSize, const char PacketID[],
 
 	sprintf_s(Packet, MaxBufferSize, "<%s %03d %.*s>", PacketID, PacketLength, PacketLength, PacketData);
 
-	//printf("encoded Message : %s\n", Packet);
-
 	return Total;                                                // total packet length
 }
 

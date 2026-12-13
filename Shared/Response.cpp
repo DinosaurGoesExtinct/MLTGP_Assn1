@@ -6,6 +6,8 @@
 
 #include "../Shared/Packet.h"
 #define BUFSIZE 1024
+#define MAX_CHATS 100
+#define MAX_HISTORY 15
 
 //---------- Packet sender helper ----------//
 void send_response(SOCKET ClientSocket, const char Message[])

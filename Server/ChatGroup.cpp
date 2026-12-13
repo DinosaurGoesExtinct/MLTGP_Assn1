@@ -3,8 +3,10 @@
 #include <string>
 
 #include "ChatGroup.h"
+#include "ChatHistory.h"
 #include "../Shared/Packet.h"
 #include "../Shared/Response.h"
+
 #define BUFSIZE 1024
 
 //---------- Helper Functions ----------//
@@ -230,6 +232,7 @@ bool switch_group(int CurrentGroupID[], int ClientSlot, ChatGroup Groups[], int 
 
 	CurrentGroupID[ClientSlot] = GroupID;
 
+	send_chat_history(ClientSocket, GroupID);
 	if (GroupID == -1)
 	{
 		send_response(ClientSocket, "You have switched to global chat.");

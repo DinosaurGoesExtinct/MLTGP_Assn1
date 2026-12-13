@@ -12,54 +12,6 @@
 #define PORT_NUMBER 7890
 #define IP_ADDRESS "127.0.0.1"
 
-void TestInput()
-{
-	char PacketBuffer[BUFSIZE];
-	memset(PacketBuffer, '\0', BUFSIZE);
-	packet_add_data(PacketBuffer, "ATT", 65);
-	packet_add_data(PacketBuffer, "DEF", 50);
-	packet_add_data(PacketBuffer, "DEX", 60);
-	packet_add_data(PacketBuffer, "HP", 92);
-	packet_add_data(PacketBuffer, "MSG", "other message!!!");
-
-	printf("test Message : %s\n", PacketBuffer);
-
-	struct _Character_Data {
-		int Attack;
-		int Defence;
-		int Dexterity;
-		int HP;
-	};
-	struct _Character_Data PCData;
-	char MessageString[BUFSIZE];
-	PCData.Attack = packet_parser_data(PacketBuffer, "ATT");
-	PCData.Defence = packet_parser_data(PacketBuffer, "DEF");
-	PCData.Dexterity = packet_parser_data(PacketBuffer, "DEX");
-	PCData.HP = packet_parser_data(PacketBuffer, "HP");
-	int MessageSize = BUFSIZE; // in: buffer size, out: string length
-	packet_parser_data(PacketBuffer, "MSG", MessageString, MessageSize);
-
-
-	printf("Parse ATT: %d, def: %d, DEX: %d, HP:%d, MSG:%s \n", PCData.Attack, PCData.Defence, PCData.Dexterity, PCData.HP, MessageString);
-
-	char Packet[BUFSIZE];
-	int PacketDataLength = (int)strlen(PacketBuffer);
-	int PacketLength;
-	PacketLength = packet_encode(Packet, BUFSIZE,
-		"SOMETHINGELSE",
-		PacketBuffer, PacketDataLength);
-
-	printf("Encode msg : %s  data:%s   length:%d\n", Packet, PacketBuffer, PacketDataLength);
-
-	char PacketID[BUFSIZE];
-	char PacketData[BUFSIZE];
-	int PacketIDLength;
-	PacketLength = packet_decode(Packet, PacketID, PacketIDLength, PacketData, PacketDataLength);
-
-	printf("decode msg : %s  data:%s   length:%d\n", PacketID, PacketData, PacketDataLength);
-
-}
-
 int main(int argc, char** argv)
 {
 	int Port = PORT_NUMBER;
@@ -105,7 +57,6 @@ int main(int argc, char** argv)
 	}
 	FD_ZERO(&ReadFds);
 	FD_SET(ConnectSocket, &ReadFds);
-	printf("enter messages : ");
 	memset(Message, '\0', BUFSIZE);
 	MessageLen = 0;
 	while (1)
@@ -341,8 +292,6 @@ int main(int argc, char** argv)
 				int PacketDataLength = (int)strlen(PacketBuffer);
 				PacketLength = packet_encode(Packet, BUFSIZE, PacketID, PacketBuffer, PacketDataLength);
 
-				printf("Encoded packet: %s\n", Packet);
-
 				if (PacketLength < 0)
 				{
 					printf("Error encoding packet\n");
@@ -359,7 +308,6 @@ int main(int argc, char** argv)
 					WSACleanup();
 					return 1;
 				}
-				printf("Bytes Sent: %ld\n", Return);
 				MessageLen = 0;
 				memset(Message, '\0', BUFSIZE);
 			}
@@ -387,7 +335,6 @@ int main(int argc, char** argv)
 			else if (0 < Return)
 			{
 				memset(Message, '\0', BUFSIZE);
-				printf("Select Processed... Something to read\n");
 				Return = recv(ConnectSocket, Message, BUFSIZE, 0);
 				if (0 > Return)
 				{ // recv() function returned error.
@@ -449,9 +396,19 @@ int main(int argc, char** argv)
 							packet_parser_data(PacketData, "MSG", NewMessage, NewMessageSize);
 							printf("%s\n", NewMessage);
 						}
-
-						printf("Bytes received : %d\n", TotalPacketLength);
-						printf("enter messages : ");
+						else if (0 == strcmp(PacketID, "HISTORY_START"))
+						{
+							system("cls");
+						}
+						else if (0 == strcmp(PacketID, "HISTORY_DATA"))
+						{
+							packet_parser_data(PacketData, "MSG", NewMessage, NewMessageSize);
+							printf("%s\n", NewMessage);
+						}
+						else if (0 == strcmp(PacketID, "HISTORY_END"))
+						{
+							printf("---------- End of Chat History ----------\n");
+						}
 
 						int RemainingLength = AccumulatorLength - TotalPacketLength;
 						memmove(Accumulator, Accumulator + TotalPacketLength, RemainingLength);
@@ -459,6 +416,8 @@ int main(int argc, char** argv)
 						AccumulatorLength = RemainingLength;
 						Accumulator[AccumulatorLength] = '\0';
 					}
+
+					printf("enter messages : ");
 				}
 			}
 		}

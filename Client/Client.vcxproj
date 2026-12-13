@@ -19,7 +19,11 @@
     </ProjectConfiguration>
   </ItemGroup>
   <ItemGroup>
+    <ClCompile Include="..\Shared\Packet.cpp" />
     <ClCompile Include="MultiplexClient.cpp" />
+  </ItemGroup>
+  <ItemGroup>
+    <ClInclude Include="..\Shared\Packet.h" />
   </ItemGroup>
   <PropertyGroup Label="Globals">
     <ProjectGuid>{4EB713F8-0076-4F40-9B9F-E95BA86ED9DC}</ProjectGuid>

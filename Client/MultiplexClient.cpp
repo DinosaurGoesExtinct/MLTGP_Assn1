@@ -320,11 +320,6 @@ int main(int argc, char** argv)
 
 					if (GroupIDStart != NULL)
 					{
-						while (*GroupIDStart == ' ')
-						{
-							GroupIDStart++;
-						}
-
 						char* GroupIDEnd;
 						long GroupIDValue = strtol(GroupIDStart, &GroupIDEnd, 10);
 
@@ -341,11 +336,6 @@ int main(int argc, char** argv)
 
 							if (TargetStart != NULL)
 							{
-								while (*TargetStart == ' ')
-								{
-									TargetStart++;
-								}
-
 								char* TargetEnd;
 
 								long TargetSocketValue = strtol(TargetStart, &TargetEnd, 10);
@@ -373,6 +363,27 @@ int main(int argc, char** argv)
 
 					packet_add_data(PacketBuffer, "GROUPID", GroupID);
 					packet_add_data(PacketBuffer, "TARGET", TargetSocket);
+				}
+				else if (0 == strncmp(Message, "/selectgroup ", 13))
+				{
+					strcpy_s(PacketID, "GROUP_SELECT");
+
+					char* FirstSpace = strchr(Message, ' ');
+
+					char* End;
+					long GroupID = -1;
+
+					if (FirstSpace != NULL)
+					{
+						GroupID = strtol(FirstSpace + 1, &End, 10);
+
+						if (End == FirstSpace + 1 || *End != '\0')
+						{
+							GroupID = -1;
+						}
+					}
+
+					packet_add_data(PacketBuffer, "GROUPID", (int)GroupID);
 				}
 				else
 				{
@@ -487,7 +498,8 @@ int main(int argc, char** argv)
 						else if (0 == strcmp(PacketID, "WELCOME") || 0 == strcmp(PacketID, "NOTICE") || 0 == strcmp(PacketID, "INFO") ||
 							0 == strcmp(PacketID, "CHAT") || 0 == strcmp(PacketID, "WHISPER_SUCCESS") || 0 == strcmp(PacketID, "LIST") ||
 							0 == strcmp(PacketID, "HELP") || 0 == strcmp(PacketID, "WHISPER_FAIL") || 0 == strcmp(PacketID, "GROUP_CREATE_FAIL") ||
-							0 == strcmp(PacketID, "GROUP_DISBAND_FAIL") || 0 == strcmp(PacketID, "GROUP_INVITE_SUCCESS") || 0 == strcmp(PacketID, "GROUP_INVITE_FAIL"))
+							0 == strcmp(PacketID, "GROUP_DISBAND_FAIL") || 0 == strcmp(PacketID, "GROUP_INVITE_SUCCESS") || 0 == strcmp(PacketID, "GROUP_INVITE_FAIL") ||
+							0 == strcmp(PacketID, "GROUP_SELECT_FAIL") || 0 == strcmp(PacketID, "GROUP_SELECT_SUCCESS"))
 						{
 							packet_parser_data(PacketData, "MSG", NewMessage, NewMessageSize);
 

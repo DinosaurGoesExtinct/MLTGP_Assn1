@@ -378,7 +378,8 @@ void send_help_message(SOCKET ClientSocket)
 		"/whisper <session_id> <message> - Send a private message to a specific user\n"
 		"/creategroup - Create a group chat\n"
 		"/disbandgroup <group_id> - Disband a group chat\n"
-		"/invitegroup <group_id> <session_id> - Invite a user to a group chat\n";
+		"/invitegroup <group_id> <session_id> - Invite a user to a group chat\n"
+		"/selectgroup <group_id> - Sets your current chat group (-1 is Global chat)\n";
 
 	char PacketBuffer[BUFSIZE];
 	memset(PacketBuffer, '\0', BUFSIZE);
@@ -589,23 +590,51 @@ void remove_client_from_all_groups(ChatGroup Groups[], SOCKET ClientSocket)
 
 bool switch_group(int CurrentGroupID[], int ClientSlot, ChatGroup Groups[], int GroupID, SOCKET ClientSocket)
 {
-	if (GroupID == -1)
-	{
-		CurrentGroupID[ClientSlot] = -1;
-		return true;
-	}
+	char PacketBuffer[BUFSIZE];
+	memset(PacketBuffer, '\0', BUFSIZE);
 
-	if (find_group(Groups, GroupID) == -1)
-	{
-		return false;
-	}
+	char Packet[BUFSIZE];
+	int PacketLength;
 
-	if (!is_group_member(Groups, GroupID, ClientSocket))
+	char PacketID[BUFSIZE];
+
+	if (GroupID != -1)
 	{
-		return false;
+		if (find_group(Groups, GroupID) == -1)
+		{
+			strcpy_s(PacketID, "GROUP_SELECT_FAIL");
+			packet_add_data(PacketBuffer, "MSG", "Group does not exist.");
+
+			int PacketDataLength = (int)strlen(PacketBuffer);
+			PacketLength = packet_encode(Packet, BUFSIZE, PacketID, PacketBuffer, PacketDataLength);
+
+			send(ClientSocket, Packet, PacketLength, 0);
+			return false;
+		}
+
+		if (!is_group_member(Groups, GroupID, ClientSocket))
+		{
+			strcpy_s(PacketID, "GROUP_SELECT_FAIL");
+			packet_add_data(PacketBuffer, "MSG", "You are not a member of this group.");
+
+			int PacketDataLength = (int)strlen(PacketBuffer);
+			PacketLength = packet_encode(Packet, BUFSIZE, PacketID, PacketBuffer, PacketDataLength);
+
+			send(ClientSocket, Packet, PacketLength, 0);
+			return false;
+		}
 	}
 
 	CurrentGroupID[ClientSlot] = GroupID;
+
+	strcpy_s(PacketID, "GROUP_SELECT_SUCCESS");
+	packet_add_data(PacketBuffer, "MSG", "You have successfully joined the group.");
+
+	int PacketDataLength = (int)strlen(PacketBuffer);
+	PacketLength = packet_encode(Packet, BUFSIZE, PacketID, PacketBuffer, PacketDataLength);
+
+	send(ClientSocket, Packet, PacketLength, 0);
+
 	return true;
 }
 
@@ -1023,6 +1052,19 @@ int main(int argc, char** argv)
 
 								send(CurrentSocket, Packet, PacketLength, 0);
 							}
+							else if (0 == strcmp(PacketID, "GROUP_SELECT"))
+							{
+								char GroupIDStr[BUFSIZE];
+								memset(GroupIDStr, '\0', BUFSIZE);
+
+								int GroupIDSize = BUFSIZE;
+
+								packet_parser_data(Message, "GROUPID", GroupIDStr, GroupIDSize);
+
+								int GroupID = atoi(GroupIDStr);
+
+								switch_group(CurrentGroupID, AccumulatorIndex, Groups, GroupID, CurrentSocket);
+							}
 							else if (0 == strcmp(PacketID, "WHISPER"))
 							{
 								whisper_to_one(ReadFds, PacketData, PayloadLength, TempFds.fd_array[Index]);
@@ -1047,4 +1089,3 @@ int main(int argc, char** argv)
 	WSACleanup();
 	return 0;
 }
-

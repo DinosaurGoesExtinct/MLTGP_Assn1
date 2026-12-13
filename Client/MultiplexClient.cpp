@@ -23,6 +23,7 @@ int main(int argc, char** argv)
 	fd_set ReadFds, TempFds;
 	TIMEVAL Timeout; // struct timeval timeout;
 	char Message[BUFSIZE];
+	char ReceiveBuffer[BUFSIZE];
 	char Accumulator[BUFSIZE] = { 0 };
 	int AccumulatorLength = 0;
 	int MessageLen;
@@ -334,8 +335,8 @@ int main(int argc, char** argv)
 			}
 			else if (0 < Return)
 			{
-				memset(Message, '\0', BUFSIZE);
-				Return = recv(ConnectSocket, Message, BUFSIZE, 0);
+				memset(ReceiveBuffer, '\0', BUFSIZE);
+				Return = recv(ConnectSocket, ReceiveBuffer, BUFSIZE, 0);
 				if (0 > Return)
 				{ // recv() function returned error.
 					closesocket(ConnectSocket);
@@ -350,7 +351,7 @@ int main(int argc, char** argv)
 				}
 				else
 				{ // Message received.
-					memcpy(Accumulator + AccumulatorLength, Message, Return);
+					memcpy(Accumulator + AccumulatorLength, ReceiveBuffer, Return);
 					AccumulatorLength += Return;
 					Accumulator[AccumulatorLength] = '\0';
 
@@ -394,6 +395,11 @@ int main(int argc, char** argv)
 						else if (0 == strcmp(PacketID, "RESPONSE"))
 						{
 							packet_parser_data(PacketData, "MSG", NewMessage, NewMessageSize);
+
+							printf("\r");
+							printf("                                                                  ");
+							printf("\r");
+
 							printf("%s\n", NewMessage);
 						}
 						else if (0 == strcmp(PacketID, "HISTORY_START"))
@@ -410,7 +416,15 @@ int main(int argc, char** argv)
 							printf("---------- End of Chat History ----------\n");
 						}
 
+						printf("\r");
+						printf("                                                                  ");
+						printf("\r");
+
 						printf("enter messages : ");
+						for (int i = 0; i < MessageLen; i++)
+						{
+							putchar(Message[i]);
+						}
 
 						int RemainingLength = AccumulatorLength - TotalPacketLength;
 						memmove(Accumulator, Accumulator + TotalPacketLength, RemainingLength);

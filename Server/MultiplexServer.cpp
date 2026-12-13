@@ -19,7 +19,7 @@ void send_welcome_message(SOCKET ClientSocket)
 {
 	char WelcomeMessage[100];
 
-	sprintf_s(WelcomeMessage, "<Welcome to my I/O multiplexing server! Your Session ID is %llu>", ClientSocket);
+	sprintf_s(WelcomeMessage, "[SYSTEM] Welcome to my I/O multiplexing server! Your Session ID is %llu", ClientSocket);
 
 	send_response(ClientSocket, WelcomeMessage);
 }
@@ -34,7 +34,7 @@ void session_info_message(fd_set ReadFds, SOCKET ClientSocket)
 		{
 			continue;
 		}
-		sprintf_s(InfoMessage, "<Already connected client. User ID is %llu>", ReadFds.fd_array[i]);
+		sprintf_s(InfoMessage, "[SYSTEM] Already connected client. User ID is %llu", ReadFds.fd_array[i]);
 
 		send_response(ClientSocket, InfoMessage);
 	}
@@ -51,7 +51,7 @@ void send_notice_message(fd_set ReadFds, SOCKET ClientSocket)
 			continue;
 		}
 
-		sprintf_s(InfoMessage, "<New client has connected. Session ID is %llu>", ClientSocket);
+		sprintf_s(InfoMessage, "[SYSTEM] New client has connected. Session ID is %llu", ClientSocket);
 
 		send_response(ReadFds.fd_array[i], InfoMessage);
 	}
@@ -91,7 +91,16 @@ void send_to_all(fd_set ReadFds, char Message[], int CurrentGroupID[], int Sende
 			continue;
 		}
 
-		send_response(CurrentSocket, FormattedMessage);
+		if (CurrentSocket == AccumulatorSockets[SenderSlot])
+		{
+			char SenderMessage[BUFSIZE];
+			sprintf_s(SenderMessage, BUFSIZE, "[YOU]: %s", Message);
+			send_response(CurrentSocket, SenderMessage);
+		}
+		else
+		{
+			send_response(CurrentSocket, FormattedMessage);
+		}
 	}
 }
 
@@ -118,12 +127,12 @@ void whisper_to_one(fd_set ReadFds, char Message[], int MessageLength, SOCKET Cl
 		{
 			char Msg1[BUFSIZE];
 
-			sprintf_s(Msg1, "Whisper from: %llu. Message: %s", ClientSocket, WhisperMessage);
+			sprintf_s(Msg1, "Whisper from %llu: %s", ClientSocket, WhisperMessage);
 			send_response(Target, Msg1);
 
 			char Msg2[BUFSIZE];
 
-			sprintf_s(Msg2, "Message successfully sent to user. User ID: %llu", Target);
+			sprintf_s(Msg2, "[SYSTEM] Message successfully sent to user. User ID: %llu", Target);
 			send_response(ClientSocket, Msg2);
 
 			return;
@@ -132,13 +141,13 @@ void whisper_to_one(fd_set ReadFds, char Message[], int MessageLength, SOCKET Cl
 
 	char Msg[BUFSIZE];
 
-	sprintf_s(Msg, "Failed to send whisper. User not found.");
+	sprintf_s(Msg, "[SYSTEM] Failed to send whisper. User not found.");
 	send_response(ClientSocket, Msg);
 }
 
 void send_user_list(fd_set TempFds, SOCKET ClientSocket)
 {
-	char UserList[BUFSIZE] = "Connected users:";
+	char UserList[BUFSIZE] = "========== User list ==========\n";
 
 	for (int i = 1; i < TempFds.fd_count; ++i)
 	{
@@ -147,8 +156,10 @@ void send_user_list(fd_set TempFds, SOCKET ClientSocket)
 			continue;
 		}
 
-		sprintf_s(UserList + strlen(UserList), sizeof(UserList) - strlen(UserList), " %llu", (unsigned long long)TempFds.fd_array[i]);
+		sprintf_s(UserList + strlen(UserList), sizeof(UserList) - strlen(UserList), " %llu\n", (unsigned long long)TempFds.fd_array[i]);
 	}
+
+	sprintf_s(UserList + strlen(UserList), sizeof(UserList) - strlen(UserList), "==============================\n");
 
 	send_response(ClientSocket, UserList);
 }
@@ -156,16 +167,17 @@ void send_user_list(fd_set TempFds, SOCKET ClientSocket)
 void send_help_message(SOCKET ClientSocket)
 {
 	char HelpMessage[] =
-		"Available commands:\n"
+		"========== Commands ==========\n"
 		"/list - List all connected users\n"
 		"/help - Show this help message\n"
 		"/quit - Disconnect from the server\n"
-		"/whisper <session_id> <message> - Send a private message to a specific user\n"
+		"/whisper <user_id> <message> - Send a private message to a specific user\n"
 		"/creategroup - Create a group chat\n"
 		"/disbandgroup <group_id> - Disband a group chat\n"
-		"/invitegroup <group_id> <session_id> - Invite a user to a group chat\n"
+		"/invitegroup <group_id> <user_id> - Invite a user to a group chat\n"
 		"/selectgroup <group_id> - Sets your current chat group (-1 is Global chat)\n"
-		"/kickmember <group_id> <session_id> - Kicks the user from the group\n";
+		"/kickmember <group_id> <user_id> - Kicks the user from the group\n"
+		"==============================\n";
 
 	send_response(ClientSocket, HelpMessage);
 }
@@ -460,6 +472,7 @@ int main(int argc, char** argv)
 								SOCKET DisconnectedSocket = TempFds.fd_array[Index];
 
 								printf("Client requested to quit :Socket Handle [%llu]\n", DisconnectedSocket);
+								send_response(CurrentSocket, "[SYSTEM] You have disconnected from the server.");
 
 								remove_client_from_all_groups(Groups, DisconnectedSocket, CurrentGroupID, AccumulatorSockets);
 

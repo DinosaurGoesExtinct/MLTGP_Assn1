@@ -141,7 +141,7 @@ int create_group(ChatGroup Groups[], SOCKET ClientSocket)
 
 	if (GroupSlot == -1)
 	{
-		send_response(ClientSocket, "Failed to create group. Maximum number of groups reached.");
+		send_response(ClientSocket, "[SYSTEM] Failed to create group. Maximum number of groups reached.");
 		return -1;
 	}
 
@@ -157,7 +157,7 @@ int create_group(ChatGroup Groups[], SOCKET ClientSocket)
 
 	char Msg[BUFSIZE];
 
-	sprintf_s(Msg, BUFSIZE, "Group created successfully. Group ID: %d", GroupSlot);
+	sprintf_s(Msg, BUFSIZE, "[SYSTEM] Group created successfully. Group ID: %d", GroupSlot);
 	send_response(ClientSocket, Msg);
 
 	return GroupSlot;
@@ -168,7 +168,7 @@ bool disband_group(ChatGroup Groups[], int GroupID, int CurrentGroupID[], SOCKET
 
 	if (GroupSlot == -1)
 	{
-		send_response(ClientSocket, "Group does not exist.");
+		send_response(ClientSocket, "[SYSTEM] Group does not exist.");
 		return false;
 	}
 
@@ -176,7 +176,7 @@ bool disband_group(ChatGroup Groups[], int GroupID, int CurrentGroupID[], SOCKET
 	{
 		char Msg[BUFSIZE];
 
-		sprintf_s(Msg, BUFSIZE, "You do not have permission to disband this group. Group ID: %d", GroupID);
+		sprintf_s(Msg, BUFSIZE, "[SYSTEM] You do not have permission to disband this group. Group ID: %d", GroupID);
 		send_response(ClientSocket, Msg);
 		return false;
 	}
@@ -203,7 +203,7 @@ bool disband_group(ChatGroup Groups[], int GroupID, int CurrentGroupID[], SOCKET
 
 				char Msg[BUFSIZE];
 
-				sprintf_s(Msg, BUFSIZE, "Group has been disbanded. Group ID: %d", GroupID);
+				sprintf_s(Msg, BUFSIZE, "[SYSTEM] Group has been disbanded. Group ID: %d", GroupID);
 				send_response(MemberSocket, Msg);
 
 				break;
@@ -232,7 +232,7 @@ bool switch_group(int CurrentGroupID[], int ClientSlot, ChatGroup Groups[], int 
 	{
 		if (find_group(Groups, GroupID) == -1)
 		{
-			send_response(ClientSocket, "Group does not exist.");
+			send_response(ClientSocket, "[SYSTEM] Group does not exist.");
 			return false;
 		}
 
@@ -240,7 +240,7 @@ bool switch_group(int CurrentGroupID[], int ClientSlot, ChatGroup Groups[], int 
 		{
 			char Msg[BUFSIZE];
 
-			sprintf_s(Msg, BUFSIZE, "You are not a member of this group. Group ID: %d", GroupID);
+			sprintf_s(Msg, BUFSIZE, "[SYSTEM] You are not a member of this group. Group ID: %d", GroupID);
 			send_response(ClientSocket, Msg);
 
 			return false;
@@ -252,13 +252,13 @@ bool switch_group(int CurrentGroupID[], int ClientSlot, ChatGroup Groups[], int 
 	send_chat_history(ClientSocket, GroupID);
 	if (GroupID == -1)
 	{
-		send_response(ClientSocket, "You have switched to global chat.");
+		send_response(ClientSocket, "[SYSTEM] You have switched to global chat.");
 	}
 	else
 	{
 		char Msg[BUFSIZE];
 
-		sprintf_s(Msg, BUFSIZE, "You have switched group chats. Group ID: %d", GroupID);
+		sprintf_s(Msg, BUFSIZE, "[SYSTEM] You have switched group chats. Group ID: %d", GroupID);
 		send_response(ClientSocket, Msg);
 	}
 
@@ -271,7 +271,7 @@ bool leave_group(ChatGroup Groups[], int GroupID, SOCKET ClientSocket, int Curre
 
 	if (GroupSlot == -1)
 	{
-		send_response(ClientSocket, "Group does not exist.");
+		send_response(ClientSocket, "[SYSTEM] Group does not exist.");
 
 		return false;
 	}
@@ -280,7 +280,7 @@ bool leave_group(ChatGroup Groups[], int GroupID, SOCKET ClientSocket, int Curre
 	{
 		char Msg[BUFSIZE];
 
-		sprintf_s(Msg, BUFSIZE, "You are not a member of this group. Group ID: %d", GroupID);
+		sprintf_s(Msg, BUFSIZE, "[SYSTEM] You are not a member of this group. Group ID: %d", GroupID);
 		send_response(ClientSocket, Msg);
 		return false;
 	}
@@ -300,7 +300,7 @@ bool leave_group(ChatGroup Groups[], int GroupID, SOCKET ClientSocket, int Curre
 
 		char Msg[BUFSIZE];
 
-		sprintf_s(Msg, BUFSIZE, "You have successfully left the group. Group ID: %d", GroupID);
+		sprintf_s(Msg, BUFSIZE, "[SYSTEM] You have successfully left the group. Group ID: %d", GroupID);
 		send_response(ClientSocket, Msg);
 		return true;
 	}
@@ -313,7 +313,7 @@ bool kick_group_member(ChatGroup Groups[], int GroupID, SOCKET ClientSocket, SOC
 
 	if (GroupSlot == -1)
 	{
-		send_response(ClientSocket, "Group does not exist.");
+		send_response(ClientSocket, "[SYSTEM] Group does not exist.");
 		return false;
 	}
 
@@ -321,7 +321,7 @@ bool kick_group_member(ChatGroup Groups[], int GroupID, SOCKET ClientSocket, SOC
 	{
 		char Msg[BUFSIZE];
 
-		sprintf_s(Msg, BUFSIZE, "You are not a member of this group. Group ID: %d", GroupID);
+		sprintf_s(Msg, BUFSIZE, "[SYSTEM] You are not a member of this group. Group ID: %d", GroupID);
 		send_response(ClientSocket, Msg);
 		return false;
 	}
@@ -330,7 +330,7 @@ bool kick_group_member(ChatGroup Groups[], int GroupID, SOCKET ClientSocket, SOC
 	{
 		char Msg[BUFSIZE];
 
-		sprintf_s(Msg, BUFSIZE, "You do not have permission to kick members in this group. Group ID: %d", GroupID);
+		sprintf_s(Msg, BUFSIZE, "[SYSTEM] You do not have permission to kick members in this group. Group ID: %d", GroupID);
 		send_response(ClientSocket, Msg);
 
 		return false;
@@ -340,20 +340,20 @@ bool kick_group_member(ChatGroup Groups[], int GroupID, SOCKET ClientSocket, SOC
 	{
 		char Msg[BUFSIZE];
 
-		sprintf_s(Msg, BUFSIZE, "This user is not a member. User ID: %llu", TargetSocket);
+		sprintf_s(Msg, BUFSIZE, "[SYSTEM] This user is not a member. User ID: %llu", TargetSocket);
 		send_response(ClientSocket, Msg);
 		return false;
 	}
 
 	if (ClientSocket == TargetSocket)
 	{
-		send_response(ClientSocket, "You cannot kick yourself.");
+		send_response(ClientSocket, "[SYSTEM] You cannot kick yourself.");
 		return false;
 	}
 
 	if (TargetClientSlot == -1)
 	{
-		send_response(ClientSocket, "Target user is not connected.");
+		send_response(ClientSocket, "[SYSTEM] Target user is not connected.");
 		return false;
 	}
 
@@ -367,12 +367,12 @@ bool kick_group_member(ChatGroup Groups[], int GroupID, SOCKET ClientSocket, SOC
 
 		char Msg1[BUFSIZE];
 
-		sprintf_s(Msg1, BUFSIZE, "You have kicked this member from the group. User ID: %llu",TargetSocket);
+		sprintf_s(Msg1, BUFSIZE, "[SYSTEM] You have kicked this member from the group. User ID: %llu",TargetSocket);
 		send_response(ClientSocket, Msg1);
 
 		char Msg2[BUFSIZE];
 
-		sprintf_s(Msg2, BUFSIZE, "You have been kicked from this group. Group ID: %d", GroupID);
+		sprintf_s(Msg2, BUFSIZE, "[SYSTEM] You have been kicked from this group. Group ID: %d", GroupID);
 		send_response(TargetSocket, Msg2);
 
 		return true;
@@ -386,7 +386,7 @@ bool invite_group_member(ChatGroup Groups[], int GroupID, SOCKET ClientSocket, S
 
 	if (GroupSlot == -1)
 	{
-		send_response(ClientSocket, "Group does not exist.");
+		send_response(ClientSocket, "[SYSTEM] Group does not exist.");
 		return false;
 	}
 
@@ -394,7 +394,7 @@ bool invite_group_member(ChatGroup Groups[], int GroupID, SOCKET ClientSocket, S
 	{
 		char Msg[BUFSIZE];
 
-		sprintf_s(Msg, BUFSIZE, "You are not a member of this group. Group ID: %d", GroupID);
+		sprintf_s(Msg, BUFSIZE, "[SYSTEM] You are not a member of this group. Group ID: %d", GroupID);
 		send_response(ClientSocket, Msg);
 		return false;
 	}
@@ -403,7 +403,7 @@ bool invite_group_member(ChatGroup Groups[], int GroupID, SOCKET ClientSocket, S
 	{
 		char Msg[BUFSIZE];
 
-		sprintf_s(Msg, BUFSIZE, "You do not have permission to invite members to this group. Group ID: %d", GroupID);
+		sprintf_s(Msg, BUFSIZE, "[SYSTEM] You do not have permission to invite members to this group. Group ID: %d", GroupID);
 		send_response(ClientSocket, Msg);
 		return false;
 	}	
@@ -412,7 +412,7 @@ bool invite_group_member(ChatGroup Groups[], int GroupID, SOCKET ClientSocket, S
 	{
 		char Msg[BUFSIZE];
 
-		sprintf_s(Msg, BUFSIZE, "This user is already a member. User ID: %llu", TargetSocket);
+		sprintf_s(Msg, BUFSIZE, "[SYSTEM] This user is already a member. User ID: %llu", TargetSocket);
 		send_response(ClientSocket, Msg);
 
 		return false;
@@ -422,12 +422,12 @@ bool invite_group_member(ChatGroup Groups[], int GroupID, SOCKET ClientSocket, S
 	{
 		char Msg1[BUFSIZE];
 
-		sprintf_s(Msg1, BUFSIZE, "Successfully invited user. User ID: %llu", TargetSocket);
+		sprintf_s(Msg1, BUFSIZE, "[SYSTEM] Successfully invited user. User ID: %llu", TargetSocket);
 		send_response(ClientSocket, Msg1);
 
 		char Msg2[BUFSIZE];
 
-		sprintf_s(Msg2, BUFSIZE, "You have been invited to a group. Group ID: %d", GroupID);
+		sprintf_s(Msg2, BUFSIZE, "[SYSTEM] You have been invited to a group. Group ID: %d", GroupID);
 		send_response(TargetSocket, Msg2);
 		return true;
 	}
@@ -435,7 +435,7 @@ bool invite_group_member(ChatGroup Groups[], int GroupID, SOCKET ClientSocket, S
 	{
 		char Msg[BUFSIZE];
 
-		sprintf_s(Msg, BUFSIZE, "Failed to invite, group may be full. Group ID: %d", GroupID);
+		sprintf_s(Msg, BUFSIZE, "[SYSTEM] Failed to invite, group may be full. Group ID: %d", GroupID);
 		send_response(ClientSocket, Msg);
 	}
 

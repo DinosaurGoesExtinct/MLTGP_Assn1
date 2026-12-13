@@ -399,12 +399,16 @@ int main(int argc, char** argv)
 							printf("\r");
 							printf("                                                                  ");
 							printf("\r");
-
 							printf("%s\n", NewMessage);
+							printf("enter messages : ");
+
+							for (int i = 0; i < MessageLen; i++)
+								putchar(Message[i]);
 						}
 						else if (0 == strcmp(PacketID, "HISTORY_START"))
 						{
 							system("cls");
+							printf("========== Chat History ==========\n");
 						}
 						else if (0 == strcmp(PacketID, "HISTORY_DATA"))
 						{
@@ -413,17 +417,8 @@ int main(int argc, char** argv)
 						}
 						else if (0 == strcmp(PacketID, "HISTORY_END"))
 						{
-							printf("---------- End of Chat History ----------\n");
-						}
-
-						printf("\r");
-						printf("                                                                  ");
-						printf("\r");
-
-						printf("enter messages : ");
-						for (int i = 0; i < MessageLen; i++)
-						{
-							putchar(Message[i]);
+							printf("==================================\n");
+							printf("enter messages : ");
 						}
 
 						int RemainingLength = AccumulatorLength - TotalPacketLength;
